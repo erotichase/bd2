@@ -1,0 +1,17 @@
+syntax = "proto3";
+package bd2.catalog;
+
+// 独立 PC 客户端在登录前查询资源版本时使用的公开字段。
+message MaintenanceRequest {
+  int32 seq = 1;
+  sint32 market_type = 2;
+  string version = 3;
+}
+message MarketInfo {
+  string version = 2;
+  string bundle_version = 3;
+  string bundle_version_sd = 13;
+}
+message MaintenanceReply {
+  MarketInfo market_info = 1;
+}

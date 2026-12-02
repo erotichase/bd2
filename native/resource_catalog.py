@@ -1,0 +1,112 @@
+"""为当前独立 PC 渠道选择官方资源目录，并复用已验证的目录与校验清单。"""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import tempfile
+from urllib.request import Request, urlopen
+
+from maintenance_pb2 import MaintenanceReply, MaintenanceRequest
+
+MAINTENANCE = 'https://mt.bd2.pmang.cloud/MaintenanceInfo'
+CDN = 'https://cdn.bd2.pmang.cloud/ServerData/StandaloneWindows64/'
+FILES = {'catalog_alpha.json': 'catalog_alpha.json', 'file.json': 'catalog_alpha_file_hash.json'}
+
+
+def resource_version(game_version, resolution):
+    # 独立发行渠道的市场编号是 6。该查询在登录前可用，无需账号或设备标识。
+    request = MaintenanceRequest(seq=1, market_type=6, version=game_version)
+    query = Request(MAINTENANCE, method='PUT', data=base64.b64encode(request.SerializeToString()),
+                    headers={'Content-Type': 'multipart/form-datas', 'market_type': '6',
+                             'b2_app_version': game_version})
+    with urlopen(query, timeout=15) as response:
+        payload = json.load(response)
+    if payload['errorType'] != 0:
+        raise ValueError(f"官方资源版本查询失败（{payload['errorType']}）")
+    info = MaintenanceReply.FromString(base64.b64decode(payload['data'], validate=True)).market_info
+    version = info.bundle_version_sd if resolution == 'SD' else info.bundle_version
+    if not re.fullmatch(r'[0-9]{14}', version):
+        raise ValueError(f'官方尚未提供此游戏版本的 {resolution} 资源目录')
+    return version
+
+
+def stamp(path):
+    s = path.stat()
+    return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def matches_cdn(path, size, etag):
+    if not path.is_file() or path.stat().st_size != size:
+        return False
+    with path.open('rb') as stream:
+        if re.fullmatch(r'[0-9a-f]{32}', etag):
+            return hashlib.file_digest(stream, 'md5').hexdigest() == etag
+        # 当前 CDN 的分段上传每段 8 MiB。无法核验其他分段方式时从 HTTPS 源重新获取清单。
+        if re.fullmatch(r'[0-9a-f]{32}-[0-9]+', etag):
+            parts = [hashlib.md5(block).digest() for block in iter(lambda: stream.read(8 << 20), b'')]
+            return f'{hashlib.md5(b"".join(parts)).hexdigest()}-{len(parts)}' == etag
+    return False
+
+
+def prepare_catalog(data, player_catalog, output):
+    with (data.parents[1] / 'Info.plist').open('rb') as stream:
+        game_version = plistlib.load(stream)['CFBundleShortVersionString']
+    prefs = Path.home() / 'Library/Preferences/local.bd2.game.plist'
+    resolution = 'HD'
+    if prefs.is_file():
+        with prefs.open('rb') as stream:
+            if str(plistlib.load(stream).get('bundle_catalog_version', '')).startswith('SD/'):
+                resolution = 'SD'
+    version = resource_version(game_version, resolution)
+    base = f'{CDN}{resolution}/{version}/'
+    with urlopen(base + 'catalog_alpha.hash', timeout=15) as response:
+        token = response.read(128).decode('ascii').strip()
+    if not re.fullmatch(r'[a-f0-9]{32}', token):
+        raise ValueError('官方目录版本标识无效')
+    root = output / 'catalogs' / f'{resolution}-{version}-{token}'
+    root.mkdir(parents=True, exist_ok=True)
+    meta = root / 'resource-origin.json'
+    unchanged = set()
+    if meta.is_file():
+        try:
+            saved = json.loads(meta.read_bytes())
+            if saved['base_url'] == base:
+                unchanged = {n for n in FILES if (root / n).is_file() and saved['files'].get(n) == stamp(root / n)}
+                if len(unchanged) == len(FILES):
+                    return root / 'catalog_alpha.json'
+        except (KeyError, OSError, ValueError, TypeError):
+            pass
+
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        stage = Path(directory)
+        for name, remote in FILES.items():
+            if name in unchanged:
+                continue
+            url = base + remote
+            with urlopen(Request(url, method='HEAD'), timeout=20) as response:
+                size = int(response.headers['Content-Length'])
+                etag = response.headers.get('ETag', '').strip('"').lower()
+            target = stage / name
+            local = player_catalog.with_name(name)
+            if matches_cdn(local, size, etag):
+                shutil.copyfile(local, target)
+            else:
+                with urlopen(url, timeout=45) as response, target.open('wb') as file:
+                    shutil.copyfileobj(response, file)
+            if target.stat().st_size != size:
+                raise ValueError(f'官方目录文件下载不完整：{name}')
+            if not matches_cdn(target, size, etag):
+                raise ValueError(f'官方目录文件未通过 ETag 校验：{name}')
+            doc = json.loads(target.read_bytes())
+            if ('m_EntryDataString' if name == 'catalog_alpha.json' else 'bundles') not in doc:
+                raise ValueError(f'未识别的官方目录文件：{name}')
+        for name in FILES.keys() - unchanged:
+            os.replace(stage / name, root / name)
+        receipt = {'base_url': base, 'files': {name: stamp(root / name) for name in FILES}}
+        (stage / meta.name).write_text(json.dumps(receipt), encoding='utf-8')
+        os.replace(stage / meta.name, meta)
+    return root / 'catalog_alpha.json'

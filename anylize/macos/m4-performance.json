@@ -1,0 +1,162 @@
+{
+  "date": "2026-12-02",
+  "time_zone": "Asia/Shanghai",
+  "device": {
+    "model": "Mac16,1",
+    "chip": "Apple M4",
+    "display_nominal_refresh_hz": 120,
+    "render_size_px": [
+      1814,
+      1020
+    ]
+  },
+  "visible_unfocused_title": {
+    "condition": "相同标题页、尺寸与 UI 结构。AppKit 独立核实区间内，窗口可见、未激活、未隐藏、未最小化。",
+    "before": {
+      "native_window_state_verified_s": 91.18,
+      "full_window": {
+        "duration_s": 290.24,
+        "update_fps": 114.05,
+        "render_fps": 114.05,
+        "unity_focused_frame_pct": 0.0,
+        "telemetry_covered_s": 288.99,
+        "process_cpu_pct_one_core": 57.87,
+        "process_cpu_w": 0.961,
+        "process_gpu_ms_per_s": 205.1,
+        "device_gpu_w": 3.93,
+        "system_load_w": 35.2,
+        "fan_median_rpm": 3479.9
+      },
+      "matched_final_88_s": {
+        "duration_s": 88,
+        "update_fps": 109.01,
+        "render_fps": 109.01,
+        "unity_focused_frame_pct": 0.0,
+        "telemetry_covered_s": 86.32,
+        "process_cpu_pct_one_core": 56.85,
+        "process_cpu_w": 0.881,
+        "process_gpu_ms_per_s": 197.78,
+        "device_gpu_w": 4.205,
+        "system_load_w": 36.48,
+        "fan_median_rpm": 3954.8,
+        "fan_median_rpm_segments": [
+          3713.1,
+          3999.6,
+          3955.7
+        ]
+      },
+      "final_60_s_fan": {
+        "duration_s": 60,
+        "samples": 30,
+        "median_rpm": 3971.9,
+        "linear_rpm_per_min": -99.0
+      }
+    },
+    "after": {
+      "native_window_state_verified_s": 88.08,
+      "full_window": {
+        "duration_s": 88.08,
+        "update_fps": 59.17,
+        "render_fps": 14.79,
+        "unity_focused_frame_pct": 0.0,
+        "telemetry_covered_s": 86.33,
+        "process_cpu_pct_one_core": 22.67,
+        "process_cpu_w": 0.14,
+        "process_gpu_ms_per_s": 42.3,
+        "device_gpu_w": 1.025,
+        "system_load_w": 28.34,
+        "fan_median_rpm": 2559.2
+      },
+      "matched_final_88_s": {
+        "duration_s": 88,
+        "update_fps": 59.18,
+        "render_fps": 14.8,
+        "unity_focused_frame_pct": 0.0,
+        "telemetry_covered_s": 86.33,
+        "process_cpu_pct_one_core": 22.67,
+        "process_cpu_w": 0.14,
+        "process_gpu_ms_per_s": 42.3,
+        "device_gpu_w": 1.025,
+        "system_load_w": 28.34,
+        "fan_median_rpm": 2559.2,
+        "fan_median_rpm_segments": [
+          2559.3,
+          2562.6,
+          2544.7
+        ]
+      },
+      "final_60_s_fan": {
+        "duration_s": 60,
+        "samples": 30,
+        "median_rpm": 2558.3,
+        "linear_rpm_per_min": -26.0
+      }
+    }
+  },
+  "separate_minimize_restore": {
+    "condition": "优化版本独立短测，依次为前台、最小化、恢复前台。",
+    "states": {
+      "foreground": {
+        "duration_s": 8.08,
+        "update_fps": 59.66,
+        "render_fps": 29.83,
+        "telemetry_covered_s": 7.05,
+        "process_cpu_pct_one_core": 28.01,
+        "process_cpu_w": 0.143,
+        "process_gpu_ms_per_s": 64.37
+      },
+      "minimized": {
+        "duration_s": 8.09,
+        "update_fps": 59.61,
+        "render_fps": 4.95,
+        "telemetry_covered_s": 7.04,
+        "process_cpu_pct_one_core": 18.81,
+        "process_cpu_w": 0.099,
+        "process_gpu_ms_per_s": 10.02
+      },
+      "restored": {
+        "duration_s": 8.0,
+        "update_fps": 59.62,
+        "render_fps": 29.75,
+        "telemetry_covered_s": 7.04,
+        "process_cpu_pct_one_core": 30.52,
+        "process_cpu_w": 0.173,
+        "process_gpu_ms_per_s": 68.91
+      }
+    }
+  },
+  "measurement_notes": [
+    "full_window 为每轮筛选出的连续稳定窗口。matched_final_88_s 为两轮末段等长窗口，游戏逐帧失焦，系统独立核实窗口可见且未激活。fan_median_rpm_segments 按时间顺序分为 30、30、28 秒。优化后较早的焦点标志锁存和临时隐藏区间已排除。",
+    "update_fps 和 render_fps 来自逐帧标记，稳定块另用相机回调核实渲染数。process_cpu_pct_one_core 的 100% 相当于占满一个核心。",
+    "process_cpu_w 为 XNU 任务 CPU 能量增量换算的瓦数。process_gpu_ms_per_s 为该进程 AGX 队列每秒累计 GPU 毫秒数。",
+    "device_gpu_w 为整颗 GPU 的 IOReport 能量模型均值。system_load_w 为整台 Mac 的 SMC 内部负载功率采样均值。fan_median_rpm 来自实际风扇转速，linear_rpm_per_min 为最后 60 秒的线性斜率。",
+    "进程指标和 GPU 能量仅纳入完全落在窗口内的采样区间，风扇和整机功率按终点快照统计。整机耗电及风扇受其他桌面负荷和热历史影响，观测范围为启动标题页，声压级未测。"
+  ],
+  "foreground_fullscreen_title": {
+    "condition": "内屏原生全屏，游戏实际渲染 3024×1898 像素。两轮取确认全屏后相同的前 8 秒，游戏逐帧有焦点。",
+    "render_size_px": [
+      3024,
+      1898
+    ],
+    "before": {
+      "duration_s": 8,
+      "update_fps": 116.125,
+      "render_fps": 116.125,
+      "full_focus": true,
+      "telemetry_covered_s": 7.07,
+      "process_cpu_pct_one_core": 59.928,
+      "process_cpu_w": 1.151,
+      "process_gpu_ms_per_s": 514.501
+    },
+    "after": {
+      "duration_s": 8,
+      "update_fps": 59.5,
+      "render_fps": 29.75,
+      "full_focus": true,
+      "telemetry_covered_s": 7.06,
+      "process_cpu_pct_one_core": 30.856,
+      "process_cpu_w": 0.206,
+      "process_gpu_ms_per_s": 296.278
+    }
+  }
+}

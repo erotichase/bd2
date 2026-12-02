@@ -1,0 +1,10 @@
+Initialize engine version: 2022.3.62f2 (7670c08855a9)
+Using device Apple M4 (high power)
+Initializing Metal device caps: Apple M4
+Graphics API: Metal
+IntroUI::OnEnable
+IntroUI::CheckPlatform
+IntroUI::SetVersionText
+AgreementPopupUI(Clone) is Enable
+IntroUI::SetIntroStatePlatformLogin
+[3D WebView] Initializing webview in Native 2D Mode.

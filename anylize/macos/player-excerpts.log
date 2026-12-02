@@ -1,0 +1,10 @@
+Initialize engine version: 2022.3.62f2 (7670c08855a9)
+NullGfxDevice:
+    Renderer: Null Device
+- Loaded All Assemblies, in  0.345 seconds
+DllNotFoundException: VuplexWebViewWindows assembly:<unknown assembly> type:<unknown type> member:(null)
+DllNotFoundException: BCrypt.dll assembly:<unknown assembly> type:<unknown type> member:(null)
+EntryPointNotFoundException: GetTimeZoneInformation assembly:<unknown assembly> type:<unknown type> member:(null)
+EntryPointNotFoundException: SetThreadErrorMode assembly:<unknown assembly> type:<unknown type> member:(null)
+AppManager:OnApplicationFocus(Boolean)
+ERROR: Shader UI/Default shader is not supported on this GPU (none of subshaders/fallbacks are suitable)

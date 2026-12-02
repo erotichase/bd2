@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>UnityPlayer</string>
+    <key>CFBundleIdentifier</key><string>local.bd2.game</string>
+    <key>CFBundleName</key><string>棕色尘埃2</string>
+    <key>CFBundleDisplayName</key><string>棕色尘埃2</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleShortVersionString</key><string>2.39.10</string>
+    <key>CFBundleVersion</key><string>20261113000</string>
+    <key>BD2PortRevision</key><integer>3</integer>
+    <key>BD2MetalCacheVersion</key><integer>1</integer>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.role-playing-games</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMainNibFile</key><string>MainMenu</string>
+    <key>NSPrincipalClass</key><string>PlayerApplication</string>
+</dict></plist>

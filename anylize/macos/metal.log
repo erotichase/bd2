@@ -1,0 +1,11 @@
+sandbox_extension_issue_file_to_process failed for /tmp/bd2-native.47C8L90Z/BD2NativeProbe.app: 1 (Operation not permitted)
+Mono path[0] = '/tmp/bd2-native.47C8L90Z/BD2NativeProbe.app/Contents/Resources/Data/Managed'
+Mono config path = '/tmp/bd2-native.47C8L90Z/BD2NativeProbe.app/Contents/MonoBleedingEdge/etc'
+Input System module state changed to: Initialized.
+[PhysX] Initialized MultithreadedTaskDispatcher with 10 workers.
+Initialize engine version: 2022.3.62f2 (7670c08855a9)
+[Subsystems] Discovering subsystems at path /tmp/bd2-native.47C8L90Z/BD2NativeProbe.app/Contents/Resources/Data/UnitySubsystems
+Forcing GfxDevice: Metal
+Forced GfxDevice 'Metal' was not built from editor, shaders will not be available
+PlayerInitEngineGraphics: InitializeEngineGraphics failed
+Failed to initialize engine graphics
