@@ -1,6 +1,8 @@
 """验证官方目录的首次准备、重复启动和本地损坏恢复。"""
+import base64
 import hashlib
 import io
+import json
 import plistlib
 from pathlib import Path
 import sys
@@ -11,9 +13,22 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native'))
 import resource_catalog as api
+from maintenance_pb2 import MaintenanceReply
 
 
 class CatalogTests(unittest.TestCase):
+    def test_old_client_stops_before_using_new_resource_catalog(self):
+        reply = MaintenanceReply()
+        reply.market_info.version = '2.40.16'
+        reply.market_info.bundle_version = '20261202213817'
+        payload = json.dumps({'errorType': 0, 'data': base64.b64encode(reply.SerializeToString()).decode()}).encode()
+        for installed in ('2.39.10', '2.40.9'):
+            with self.subTest(installed=installed), patch.object(api, 'urlopen', return_value=io.BytesIO(payload)):
+                with self.assertRaisesRegex(ValueError, r'2\.40\.16'):
+                    api.resource_version(installed, 'HD')
+        with patch.object(api, 'urlopen', return_value=io.BytesIO(payload)):
+            self.assertEqual(api.resource_version('2.40.16', 'HD'), '20261202213817')
+
     def test_incremental(self):
         payloads = {'catalog_alpha.hash': b'0' * 32,
                     'catalog_alpha.json': b'{"m_EntryDataString":"fixture"}',

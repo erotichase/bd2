@@ -8,10 +8,9 @@
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>CFBundleShortVersionString</key><string>2.39.10</string>
-    <key>CFBundleVersion</key><string>20261113000</string>
-    <key>BD2PortRevision</key><integer>3</integer>
-    <key>BD2MetalCacheVersion</key><integer>1</integer>
+    <key>CFBundleShortVersionString</key><string>2.40.16</string>
+    <key>CFBundleVersion</key><string>20261203001</string>
+    <key>BD2PortRevision</key><integer>6</integer>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.role-playing-games</string>
     <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>

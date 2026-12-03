@@ -5,12 +5,9 @@ public struct StarterError: LocalizedError {
     public init(_ text: String) { errorDescription = text }
 }
 
-public struct GameRelease: Equatable {
-    public let title: String
+public struct GameRelease {
     public let version: String
-    public let starterVersion: String
     public let packageURL: URL
-    public let downloadSize: Int64
     public let tiedSize: Int64
     public let tiedCRC32: UInt32
     public let executable: String
@@ -64,7 +61,7 @@ public enum GameCatalog {
             return value
         }
         let starter = try await object(endpoint)
-        guard let starterVersion = starter["version"] as? String,
+        guard starter["version"] is String,
               let channels = starter["game_config_urls"] as? [String: String],
               let channelURL = channels["10000002"] else {
             throw StarterError("启动器清单未提供独立 PC 渠道。")
@@ -98,9 +95,7 @@ public enum GameCatalog {
             throw StarterError("游戏清单缺少有效的版本、文件信息或渠道设置。")
         }
         let packageURL = try officialURL(base).appendingPathComponent(String(name.dropFirst()))
-        return try GameRelease(title: game["title_zh_cn"] as? String ?? "棕色尘埃2",
-                               version: version, starterVersion: starterVersion, packageURL: packageURL,
-                               downloadSize: downloadSize, tiedSize: tiedSize, tiedCRC32: crc,
+        return try GameRelease(version: version, packageURL: packageURL, tiedSize: tiedSize, tiedCRC32: crc,
                                executable: exe, settings: JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys]))
     }
 

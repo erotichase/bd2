@@ -8,11 +8,37 @@ public struct NativeGame: Equatable, Sendable {
     public let pcBuild: String
     public let version: String
     public let revision: Int
-    public let supportsMetalCache: Bool
     fileprivate let cdHash: String
 
     public static func read(at url: URL) throws -> NativeGame {
         try read(at: url, verifyResources: false)
+    }
+
+    private var resetTool: URL { url.appendingPathComponent("Contents/MacOS/BD2ResetLogin") }
+
+    public var supportsLoginReset: Bool {
+        FileManager.default.isExecutableFile(atPath: resetTool.path)
+    }
+
+    public func resetLogin() throws {
+        guard supportsLoginReset, try fileType(at: resetTool) == S_IFREG,
+              try Self.read(at: url, verifyResources: true) == self else {
+            throw StarterError("游戏的重置工具缺失或签名已改变，请更新游戏后重试。")
+        }
+        let process = Process()
+        process.executableURL = resetTool
+        process.arguments = ["--reset-login"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationReason != .exit || process.terminationStatus != 0 {
+            let prefix = "BD2ERROR\t"
+            let message = String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.hasPrefix(prefix) }
+            throw StarterError(message.map { String($0.dropFirst(prefix.count)) } ?? "重置未完成，请退出游戏后重试。")
+        }
     }
 
     fileprivate static func read(at url: URL, verifyResources: Bool) throws -> NativeGame {
@@ -51,8 +77,7 @@ public struct NativeGame: Equatable, Sendable {
               info["CFBundleIdentifier"] as? String == "local.bd2.game",
               info["CFBundlePackageType"] as? String == "APPL", info["CFBundleExecutable"] as? String == "UnityPlayer",
               let build = info["CFBundleVersion"] as? String, validBuild(build),
-              let version = info["CFBundleShortVersionString"] as? String,
-              version.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ digits($0) }) else {
+              let version = info["CFBundleShortVersionString"] as? String, validVersion(version) else {
             throw StarterError("Mac 游戏应用标识、入口或版本信息无效。")
         }
         var revision = 1
@@ -63,12 +88,15 @@ public struct NativeGame: Equatable, Sendable {
             revision = integer
         }
         return NativeGame(url: url, pcBuild: build, version: version, revision: revision,
-                          supportsMetalCache: info["BD2MetalCacheVersion"] as? Int == 1,
                           cdHash: hash.map { String(format: "%02x", $0) }.joined())
     }
 
     private static func digits(_ text: Substring) -> Bool {
         !text.isEmpty && text.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    public static func validVersion(_ version: String) -> Bool {
+        !version.isEmpty && version.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(digits)
     }
 
     fileprivate static func validBuild(_ build: String) -> Bool {
@@ -89,6 +117,18 @@ public struct NativeGame: Equatable, Sendable {
         if build != .orderedSame || revision == other.revision { return build }
         return revision < other.revision ? .orderedAscending : .orderedDescending
     }
+
+    fileprivate func meets(build: String?, version minimum: String?) -> Bool {
+        if let build, Self.validBuild(build), Self.compareBuilds(pcBuild, build) == .orderedAscending { return false }
+        guard let minimum else { return true }
+        let actual = version.split(separator: ".")
+        let required = minimum.split(separator: ".")
+        for (a, b) in zip(actual, required) {
+            let order = Self.compareBuilds(String(a), String(b))
+            if order != .orderedSame { return order == .orderedDescending }
+        }
+        return required.dropFirst(actual.count).allSatisfy { $0.utf8.allSatisfy { $0 == 48 } }
+    }
 }
 
 public struct NativeRelease: Sendable {
@@ -98,17 +138,15 @@ public struct NativeRelease: Sendable {
 public enum NativeLaunchStatus: Equatable, Sendable {
     case missing, ready, waiting, install, update
 
-    public static func resolve(installed: NativeGame?, available: NativeRelease?, official: String?) -> Self {
+    public static func resolve(installed: NativeGame?, available: NativeRelease?, official: String?,
+                               requiredVersion: String? = nil) -> Self {
         let candidate = available?.game
-        let local = [installed, candidate].compactMap { $0 }
-        guard !local.isEmpty else { return .missing }
-        if let official, NativeGame.validBuild(official),
-           local.allSatisfy({ NativeGame.compareBuilds($0.pcBuild, official) == .orderedAscending }) {
-            return .waiting
+        if let candidate, candidate.meets(build: official, version: requiredVersion) {
+            guard let installed else { return .install }
+            if candidate.compare(to: installed) == .orderedDescending { return .update }
         }
-        guard let candidate else { return .ready }
-        guard let installed else { return .install }
-        return candidate.compare(to: installed) == .orderedDescending ? .update : .ready
+        if let installed, installed.meets(build: official, version: requiredVersion) { return .ready }
+        return installed == nil && candidate == nil ? .missing : .waiting
     }
 }
 
@@ -202,7 +240,7 @@ public struct NativeGameStore: Sendable {
             throw StarterError("无法将已校验的 Mac 游戏发布到安装位置（系统错误 \(errno)）。")
         }
         return NativeGame(url: destination, pcBuild: checked.pcBuild, version: checked.version,
-                          revision: checked.revision, supportsMetalCache: checked.supportsMetalCache, cdHash: checked.cdHash)
+                          revision: checked.revision, cdHash: checked.cdHash)
     }
 
     private func installedGame(at destination: URL) throws -> NativeGame? {

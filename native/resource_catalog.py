@@ -10,14 +10,14 @@ import shutil
 import tempfile
 from urllib.request import Request, urlopen
 
-from maintenance_pb2 import MaintenanceReply, MaintenanceRequest
-
 MAINTENANCE = 'https://mt.bd2.pmang.cloud/MaintenanceInfo'
 CDN = 'https://cdn.bd2.pmang.cloud/ServerData/StandaloneWindows64/'
 FILES = {'catalog_alpha.json': 'catalog_alpha.json', 'file.json': 'catalog_alpha_file_hash.json'}
 
 
-def resource_version(game_version, resolution):
+def market_info(game_version):
+    from maintenance_pb2 import MaintenanceReply, MaintenanceRequest
+
     # 独立发行渠道的市场编号是 6。该查询在登录前可用，无需账号或设备标识。
     request = MaintenanceRequest(seq=1, market_type=6, version=game_version)
     query = Request(MAINTENANCE, method='PUT', data=base64.b64encode(request.SerializeToString()),
@@ -28,6 +28,17 @@ def resource_version(game_version, resolution):
     if payload['errorType'] != 0:
         raise ValueError(f"官方资源版本查询失败（{payload['errorType']}）")
     info = MaintenanceReply.FromString(base64.b64decode(payload['data'], validate=True)).market_info
+    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)*', info.version):
+        raise ValueError('官方未提供有效的客户端版本')
+    return info
+
+
+def resource_version(game_version, resolution):
+    from packaging.version import Version
+
+    info = market_info(game_version)
+    if Version(game_version) < Version(info.version):
+        raise ValueError(f'当前客户端 {game_version} 需要更新至 {info.version}，请在启动器检查更新。')
     version = info.bundle_version_sd if resolution == 'SD' else info.bundle_version
     if not re.fullmatch(r'[0-9]{14}', version):
         raise ValueError(f'官方尚未提供此游戏版本的 {resolution} 资源目录')

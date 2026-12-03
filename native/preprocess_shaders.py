@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
@@ -22,6 +23,7 @@ from UnityPy.exceptions import TypeTreeError, UnityVersionFallbackError
 from UnityPy.files import BundleFile
 from UnityPy.streams import EndianBinaryReader
 from metal_shaders import Compiler, DX11, METAL, convert_shader, entries, metal_envelope, program_offset, u32
+from resource_catalog import market_info
 from shader_inventory import GPU_CLASSES, shader_inventory
 
 LOCAL = '{UnityEngine.AddressableAssets.Addressables.RuntimePath}'
@@ -218,10 +220,6 @@ def shipped_index(data, *, required=False):
                 if row.get('issues'):
                     remote[identity][1]['issues'] = row['issues']
     return remote, local
-
-
-def shipped_keys(data):
-    return shipped_index(data)[0]
 
 
 # 这些原厂已保留的本地水体/VR 阶段不在 macOS 的可执行渲染路径。
@@ -488,6 +486,10 @@ def publish(output, records, objects, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ['--client-version']:
+        parser.add_argument('--client-version', required=True, metavar='已安装版本', help='查询独立 PC 渠道的官方客户端版本')
+        print(market_info(parser.parse_args().client_version).version)
+        return
     for name in ('data','catalog','download-cache','output','vkd','cross'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--prepare-game', action='store_true', help='补全当版资源并核验 Metal 程序，通过后才发布可启动索引')

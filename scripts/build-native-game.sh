@@ -8,6 +8,17 @@ if [[ ! -d "$unity" ]]; then
     unity=/Applications/Unity/Hub/Editor/2022.3.62f2/Unity.app/Contents
 fi
 source_game=${1:-"$HOME/Library/Application Support/BD2Starter/Game"}
+target_build=$(/usr/bin/plutil -extract CFBundleVersion raw -o - "$root/native/Info.plist")
+if [[ $# == 0 ]]; then
+    receipt="$source_game/.bd2-receipt.json"
+    installed_build=
+    if [[ -f "$receipt" ]]; then installed_build=$(/usr/bin/plutil -extract version raw -o - "$receipt"); fi
+    if [[ ! -f "$source_game/BrownDust II_Data/globalgamemanagers" || ( -n "$installed_build" && "$installed_build" != "$target_build" ) ]]; then
+        cache="$root/.build/pc-source/$target_build"
+        xcrun swift run --package-path "$root" BD2BuildSource "$target_build" "$cache"
+        source_game="$cache/Game"
+    fi
+fi
 data="$source_game/BrownDust II_Data"
 support=${MAC_STANDALONE_SUPPORT:-"$unity/PlaybackEngines/MacStandaloneSupport"}
 profile="$unity/MonoBleedingEdge/lib/mono/unityjit-macos"
@@ -22,7 +33,6 @@ for item in "$player/Contents/MacOS/UnityPlayer" "$menu" "$profile/mscorlib.dll"
         "$source_game/launcher.settings" "$data/globalgamemanagers" "$python" "$vkd" "$cross"; do
     if [[ ! -e "$item" ]]; then echo "缺少构建输入 $item" >&2; exit 1; fi
 done
-target_build=$(/usr/bin/plutil -extract CFBundleVersion raw -o - "$root/native/Info.plist")
 receipt="$source_game/.bd2-receipt.json"
 if [[ -f "$receipt" ]]; then
     source_build=$(/usr/bin/plutil -extract version raw -o - "$receipt")
@@ -31,7 +41,7 @@ if [[ -f "$receipt" ]]; then
         exit 1
     fi
 fi
-if [[ "$(shasum -a 256 "$data/globalgamemanagers" | cut -d' ' -f1)" != 02a2790dd0cbafda5c27c86ac04b339d64a4caa2ca6cb025b87e7a7cbda82982 ]]; then
+if [[ "$(shasum -a 256 "$data/globalgamemanagers" | cut -d' ' -f1)" != 059ada3001aaabdd985541be380fb27db4c081c428e6d5724b3f56f212e804b3 ]]; then
     echo "此构建脚本针对独立 PC 版本 $target_build。当前输入的游戏设置与该版本不符。" >&2
     exit 1
 fi
@@ -64,6 +74,9 @@ clang -O2 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -dynamiclib -install_
     "$root/native/BD2Platform.m" "$root/native/BD2Presentation.m" -o "$contents/Plugins/libBD2Platform.dylib"
 clang -O2 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -dynamiclib -install_name @rpath/libBD2WebKit.dylib -framework AppKit -framework WebKit \
     "$root/native/BD2WebKit.m" -o "$contents/Plugins/libBD2WebKit.dylib"
+clang++ -O2 -std=c++17 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -framework AppKit -framework Security -framework WebKit \
+    "$root/native/BD2ResetLogin.mm" -o "$contents/MacOS/BD2ResetLogin"
+codesign --force --sign - "$contents/MacOS/BD2ResetLogin"
 "$root/scripts/build-managed-bindings.sh" "$data/Managed" "$contents/Resources/Data/Managed"
 dotnet run --project "$root/native/Retarget/Retarget.csproj" -c Release -- \
     "$data/Managed" "$contents/Resources/Data/Managed"

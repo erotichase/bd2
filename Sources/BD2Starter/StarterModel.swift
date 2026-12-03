@@ -5,15 +5,16 @@ import UniformTypeIdentifiers
 
 enum LauncherAction: String {
     case checking = "正在检查…", retry = "重试", launch = "启动游戏", resume = "返回游戏"
+    case recheck = "重新检查"
     case update = "更新", install = "安装", choose = "选择已有游戏…"
     case updating = "更新中…", installing = "安装中…", opening = "正在打开…"
+    case resetting = "正在重置…"
 
     case preparingGame = "准备中…"
-    var inProgress: Bool { self == .updating || self == .installing || self == .opening || self == .preparingGame }
     var changesPackage: Bool { self == .updating || self == .installing }
 }
 
-struct GamePreparationProgress: Equatable {
+struct GamePreparationProgress {
     enum Stage: String {
         case resources, shaders
         var title: String {
@@ -40,18 +41,22 @@ struct GamePreparationProgress: Equatable {
 
 @MainActor
 final class StarterModel: ObservableObject {
-    @Published private(set) var release: GameRelease?
     @Published private(set) var game: NativeGame?
     @Published private(set) var nativeRelease: NativeRelease?
-    @Published private(set) var lastOfficialBuild: String?
+    @Published private(set) var officialBuild: String?
+    @Published private(set) var officialVersion: String?
     @Published private(set) var checking = false
     @Published private(set) var operation: LauncherAction?
     var workingOnGame: Bool { operation != nil }
     @Published private(set) var gameRunning = false
+    @Published private(set) var gameProfileInUse = false
+    @Published private(set) var resetNotice: String?
+    @Published var confirmingReset = false
     @Published private(set) var catalogError: String?
     @Published private(set) var nativeError: String?
 
     private var gameTask: Task<Void, Never>?
+    private var launchAfterCheck = false
     @Published private(set) var preparationProgress: GamePreparationProgress?
     @Published private(set) var launchError: String?
     private var preparationProcess: Process?
@@ -68,24 +73,25 @@ final class StarterModel: ObservableObject {
     init() {
         gameURL = UserDefaults.standard.url(forKey: "nativeGameLocation") ??
             Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("BD2Game.app", isDirectory: true)
-        lastOfficialBuild = UserDefaults.standard.string(forKey: "lastOfficialPCBuild")
+        officialBuild = UserDefaults.standard.string(forKey: "lastOfficialPCBuild")
         refreshLocal()
     }
 
-    var officialBuild: String? { release?.version ?? lastOfficialBuild }
     var status: NativeLaunchStatus {
-        NativeLaunchStatus.resolve(installed: game, available: nativeRelease, official: officialBuild)
+        NativeLaunchStatus.resolve(installed: game, available: nativeRelease, official: officialBuild,
+                                   requiredVersion: officialVersion)
     }
     var primaryAction: LauncherAction {
         if let operation { return operation }
-        if launchError != nil, game != nil { return .retry }
         if gameRunning { return .resume }
         if checking { return .checking }
         if catalogError != nil { return .retry }
         switch status {
         case .update: return .update
         case .install: return .install
-        default: return game == nil ? .choose : .launch
+        case .waiting: return .recheck
+        case .ready: return launchError == nil ? .launch : .retry
+        case .missing: return .choose
         }
     }
 
@@ -106,35 +112,117 @@ final class StarterModel: ObservableObject {
         updateRunning()
     }
 
-    nonisolated private static func running(at url: URL) -> Bool {
+    nonisolated private static func runningGame(at url: URL) -> NSRunningApplication? {
         let target = url.resolvingSymlinksInPath().standardizedFileURL.path
-        return NSRunningApplication.runningApplications(withBundleIdentifier: "local.bd2.game").contains {
-            !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == target
+        return NSRunningApplication.runningApplications(withBundleIdentifier: "local.bd2.game").first {
+            !$0.isTerminated && $0.executableURL?.lastPathComponent != "BD2ResetLogin" &&
+                $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == target
         }
     }
 
     func updateRunning() {
-        gameRunning = game != nil && Self.running(at: gameURL)
+        gameProfileInUse = NSRunningApplication.runningApplications(withBundleIdentifier: "local.bd2.game").contains { !$0.isTerminated }
+        gameRunning = game != nil && Self.runningGame(at: gameURL) != nil
     }
 
-    func refresh() {
+    var resetBlocker: String? {
+        if workingOnGame || checking { return "请等待当前操作完成。" }
+        if gameProfileInUse { return "请先退出游戏，再重置缓存。" }
+        guard let game, supportsGame else { return "请先安装并选择 Mac 游戏。" }
+        return game.supportsLoginReset ? nil : "请先更新游戏，再重置缓存。"
+    }
+
+    // 所有游戏副本共用登录资料，跨启动器串行处理启动、换版和重置。
+    private func lockGameOperation() throws -> FileHandle {
+        let root = GameLibrary().root
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let fd = open(root.appendingPathComponent(".game-operation.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw StarterError("无法锁定游戏资料目录。") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw StarterError("另一个启动器正在操作游戏，请稍后重试。") }
+        return handle
+    }
+
+    func resetLoginCache() {
         refreshLocal()
-        guard !checking, !workingOnGame else { return }
+        if let resetBlocker { nativeError = resetBlocker; return }
+        guard let game else { return }
+        launchAfterCheck = false
+        launchError = nil
+        nativeError = nil
+        resetNotice = nil
+        operation = .resetting
+        gameTask = Task {
+            var failure: String?
+            do {
+                let lock = try lockGameOperation()
+                defer { try? lock.close() }
+                updateRunning()
+                guard !gameProfileInUse else { throw StarterError("请先退出游戏，再重置缓存。") }
+                try await Task.detached(priority: .userInitiated) { try game.resetLogin() }.value
+            } catch { failure = error.localizedDescription }
+            operation = nil
+            gameTask = nil
+            refreshLocal()
+            if let failure { nativeError = failure }
+            else { resetNotice = "登录缓存已重置，下次启动需要重新登录。" }
+        }
+    }
+
+    private var versionToCheck: String? { supportsGame ? (game?.version ?? nativeRelease?.game.version) : nil }
+
+    func refresh(launchIfReady: Bool = false) {
+        guard !workingOnGame else { return }
+        launchAfterCheck = launchAfterCheck || launchIfReady
+        guard !checking else { return }
+        refreshLocal()
         checking = true
         catalogError = nil
+        let reportedVersion = versionToCheck
         Task {
-            defer { checking = false }
             do {
-                let latest = try await GameCatalog.latest()
-                release = latest
-                lastOfficialBuild = latest.version
-                defaults.set(latest.version, forKey: "lastOfficialPCBuild")
+                async let build = GameCatalog.latest().version
+                async let version = Self.latestClientVersion(for: reportedVersion)
+                let (pcBuild, clientVersion) = try await (build, version)
+                officialBuild = pcBuild
+                officialVersion = clientVersion
+                defaults.set(pcBuild, forKey: "lastOfficialPCBuild")
             }
             catch {
-                release = nil
                 catalogError = error.localizedDescription
             }
+            checking = false
+            refreshLocal()
+            if reportedVersion != versionToCheck {
+                refresh()
+                return
+            }
+            let shouldLaunch = launchAfterCheck
+            launchAfterCheck = false
+            if status != .ready || shouldLaunch { launchError = nil }
+            if shouldLaunch && (primaryAction == .launch || primaryAction == .resume) {
+                runGameAction(primaryAction)
+            }
         }
+    }
+
+    nonisolated private static var preparationTool: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MetalPrep/preprocess-shaders")
+    }
+
+    nonisolated private static func latestClientVersion(for reported: String?) async throws -> String? {
+        guard let reported else { return nil }
+        let process = Process()
+        process.executableURL = preparationTool
+        process.arguments = ["--client-version", reported]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let status = await waitForExit(process)
+        let version = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard status == 0, NativeGame.validVersion(version) else { throw StarterError("无法从官方服务读取客户端版本，请重试。") }
+        return version
     }
 
     func openLink(_ url: URL) {
@@ -142,18 +230,17 @@ final class StarterModel: ObservableObject {
             nativeError = "此链接不适用于独立 PC 渠道。"
             return
         }
-        refresh()
-        if game != nil && status != .update { runGameAction(gameRunning ? .resume : .launch) }
+        refresh(launchIfReady: true)
     }
 
     func performPrimaryAction() {
         let action = primaryAction
         switch action {
-        case .retry:
-            if launchError != nil, game != nil { runGameAction(gameRunning ? .resume : .launch) }
-            else { refresh() }
+        case .retry: refresh(launchIfReady: launchError != nil && catalogError == nil)
+        case .recheck: refresh()
         case .choose: chooseGame()
-        case .update, .install, .launch, .resume: runGameAction(action)
+        case .launch: refresh(launchIfReady: true)
+        case .update, .install, .resume: runGameAction(action)
         default: break
         }
     }
@@ -163,14 +250,14 @@ final class StarterModel: ObservableObject {
         let requestedUpdate = action == .update || action == .install
         let displayed = nativeRelease?.game
         refreshLocal()
-        if requestedUpdate && (action != primaryAction || displayed != nativeRelease?.game) { return }
-        guard game != nil || requestedUpdate else { return }
+        guard action == primaryAction, !requestedUpdate || displayed == nativeRelease?.game else { return }
         let destination = gameURL
         let store = NativeGameStore(updates: updates)
         let candidate = nativeRelease
         operation = requestedUpdate ? (action == .install ? .installing : .updating) : .opening
         nativeError = nil
         launchError = nil
+        resetNotice = nil
         gameTask = Task {
             var failure: String?
             var openedGame = false
@@ -181,25 +268,32 @@ final class StarterModel: ObservableObject {
                 if openedGame && !Task.isCancelled {
                     NSApp.terminate(nil)
                 } else {
-                    refreshLocal()
+                    if (requestedUpdate && failure == nil) || launchError != nil { refresh() }
+                    else { refreshLocal() }
                     if let failure { nativeError = failure }
                 }
             }
             do {
+                let lock = action == .resume ? nil : try lockGameOperation()
+                defer { try? lock?.close() }
                 if requestedUpdate, let candidate {
                     _ = try await Task.detached(priority: .userInitiated) {
-                        try store.install(candidate, at: destination, isRunning: Self.running(at:))
+                        try store.install(candidate, at: destination) { Self.runningGame(at: $0) != nil }
                     }.value
                 }
                 if requestedUpdate { return }
                 try Task.checkCancellation()
                 let target = try NativeGame.read(at: destination)
-                if !Self.running(at: destination) {
-                    operation = .preparingGame
-                    try await prepareGame(for: target)
-                    try Task.checkCancellation()
-                    operation = .opening
+                guard target == game else { return }
+                if let running = Self.runningGame(at: destination) {
+                    openedGame = running.activate(options: [.activateAllWindows])
+                    return
                 }
+                guard action == .launch else { return }
+                operation = .preparingGame
+                try await prepareGame(for: target)
+                try Task.checkCancellation()
+                operation = .opening
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.allowsRunningApplicationSubstitution = false
                 _ = try await NSWorkspace.shared.openApplication(at: target.url, configuration: configuration)
@@ -218,14 +312,14 @@ final class StarterModel: ObservableObject {
         let cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("local.bd2.game")
         let data = game.url.appendingPathComponent("Contents/Resources/Data")
         let catalog = support.appendingPathComponent("local.bd2.game/com.unity.addressables/catalog_alpha.json")
-        let tools = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MetalPrep")
+        let tools = Self.preparationTool.deletingLastPathComponent()
         let output = support.appendingPathComponent("BD2Starter/MetalCache").appendingPathComponent(game.pcBuild)
         try files.createDirectory(at: output, withIntermediateDirectories: true)
         let runLog = output.appendingPathComponent("prepare-\(UUID().uuidString).log")
         guard files.createFile(atPath: runLog.path, contents: nil) else { throw StarterError("无法写入游戏准备日志。") }
         let log = try FileHandle(forWritingTo: runLog)
         let process = Process()
-        process.executableURL = tools.appendingPathComponent("preprocess-shaders")
+        process.executableURL = Self.preparationTool
         process.arguments = ["--prepare-game", "--data", data.path, "--catalog", catalog.path, "--download-cache", cache.path,
                              "--output", output.path, "--vkd", tools.appendingPathComponent("vkd3d-compiler").path,
                              "--cross", tools.appendingPathComponent("spirv-cross").path]
@@ -303,9 +397,11 @@ final class StarterModel: ObservableObject {
         }
         if FileManager.default.fileExists(atPath: url.path) { _ = try NativeGame.read(at: url) }
         gameURL = url
+        launchAfterCheck = false
         launchError = nil
+        resetNotice = nil
         defaults.set(url, forKey: "nativeGameLocation")
-        refreshLocal()
+        refresh()
     }
 
     func revealGame() {
@@ -314,7 +410,7 @@ final class StarterModel: ObservableObject {
 
     func cancelAndWait() async {
         let task = gameTask
-        task?.cancel()
+        if operation != .resetting { task?.cancel() }
         if let preparationProcess, preparationProcess.isRunning { preparationProcess.terminate() }
         await task?.value
     }

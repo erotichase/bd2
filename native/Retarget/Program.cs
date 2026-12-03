@@ -98,6 +98,14 @@ if (entry.OpCode != OpCodes.Ret) throw new InvalidDataException("当前包已带
 register.Body.GetILProcessor().InsertBefore(entry, Instruction.Create(OpCodes.Call,
     web.ImportReference(bridge.GetType("BD2BrowserPlugin").Methods.Single(m => m.Name == "Register"))));
 var canvas = web.GetType("Vuplex.WebView.CanvasWebViewPrefab");
+// WebKit 桥按当前 Unity 窗口的 Screen 像素定位。Canvas 已算出窗口坐标，
+// 再乘 Vuplex 的整屏与渲染宽度之比，会把网页放大并推离登录框。
+var screenScale = canvas.Methods.Single(m => m.Name == "_getScreenSpaceScaleFactor" && !m.HasParameters &&
+    m.ReturnType.MetadataType == MetadataType.Single);
+screenScale.Body = new MethodBody(screenScale);
+var scaleIL = screenScale.Body.GetILProcessor();
+scaleIL.Emit(OpCodes.Ldc_R4, 1f);
+scaleIL.Emit(OpCodes.Ret);
 var start = canvas.Methods.Single(m => m.Name == "Start");
 var canvasIL = start.Body.GetILProcessor();
 var first = start.Body.Instructions.First();

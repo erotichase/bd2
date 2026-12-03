@@ -11,9 +11,10 @@ struct StarterView: View {
 
     private var statusText: String? {
         if !model.supportsGame { return "Mac 游戏需要 Apple 芯片。" }
-        if model.workingOnGame || model.catalogError != nil { return nil }
+        if model.checking || model.workingOnGame || model.catalogError != nil { return nil }
         if model.status == .waiting, let build = model.officialBuild {
-            return "官方 PC 构建 \(build) 已更新，等待 Mac 版适配。"
+            let latest = model.officialVersion.map { "\($0)（PC 构建 \(build)）" } ?? "PC 构建 \(build)"
+            return "官方最新版本为 \(latest)，等待对应的 Mac 版发布。"
         }
         if model.status == .update || model.status == .install, let next = model.nativeRelease?.game {
             let build = "Mac 版 \(next.version) · Rev. \(next.revision)"
@@ -65,6 +66,9 @@ struct StarterView: View {
             } else if let error = model.catalogError {
                 Text("暂时无法检查官方版本。").font(.callout).foregroundStyle(.secondary).help(error)
             }
+            if let notice = model.resetNotice {
+                Text(notice).font(.callout).foregroundStyle(.secondary)
+            }
             HStack {
                 Menu {
                     Button("选择已安装的游戏…", action: model.chooseGame)
@@ -73,13 +77,22 @@ struct StarterView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("游戏位置").help("游戏位置")
                 .disabled(model.workingOnGame)
+                Button("重置缓存") { model.confirmingReset = true }
+                    .disabled(model.resetBlocker != nil)
+                    .help(model.resetBlocker ?? "清除本机登录状态，保留已下载的游戏资源。")
                 Spacer()
                 Button(model.primaryAction.rawValue, action: model.performPrimaryAction)
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                    .disabled(model.primaryAction.inProgress || model.primaryAction == .checking || !model.supportsGame)
+                    .disabled(model.workingOnGame || model.primaryAction == .checking || !model.supportsGame)
             }
         }
         .padding(24).frame(minWidth: 510, idealWidth: 550, maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+        .alert("重置本机登录缓存？", isPresented: $model.confirmingReset) {
+            Button("取消", role: .cancel) {}
+            Button("重置缓存", role: .destructive, action: model.resetLoginCache)
+        } message: {
+            Text("下次启动将像首次打开一样重新登录。已下载的游戏资源和语音包会保留。若使用未绑定的游客账号，请先绑定账号。")
+        }
     }
 }

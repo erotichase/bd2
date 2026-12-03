@@ -14,9 +14,9 @@ enum NativeGameTests {
         try command("/usr/bin/clang", ["-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=13.0",
                                       code.path, "-o", binary.path])
         let old = try release(in: root.appendingPathComponent("旧版"), binary: binary, build: "9")
-        let new = try release(in: root.appendingPathComponent("新版"), binary: binary, build: "10")
+        let new = try release(in: root.appendingPathComponent("新版"), binary: binary, build: "10", version: "2.40.16")
         let patch = try release(in: root.appendingPathComponent("修订"), binary: binary, build: "10",
-                                revision: 2, nested: true)
+                                version: "2.40.16", revision: 2, nested: true)
         let target = root.appendingPathComponent("Applications/BD2Game.app")
         try launchStatus(old: old, new: new, patch: patch)
         try installAndUpgrade(at: target, old: old, new: new, patch: patch)
@@ -28,7 +28,7 @@ enum NativeGameTests {
 
     private static func launchStatus(old: Fixture, new: Fixture, patch: Fixture) throws {
         try require(old.package.game.revision == 1, "已签名的旧移植默认是修订 1")
-        try require(new.package.game.version == "2.39.10")
+        try require(new.package.game.version == "2.40.16")
         let checks: [(NativeGame?, NativeRelease?, String?, NativeLaunchStatus)] = [
             (nil, nil, "10", .missing), (nil, new.package, "10", .install),
             (nil, new.package, nil, .install), (nil, old.package, "10", .waiting),
@@ -43,6 +43,20 @@ enum NativeGameTests {
         for (installed, available, official, expected) in checks {
             try require(NativeLaunchStatus.resolve(installed: installed, available: available,
                                                    official: official) == expected, "原生版本状态应为 \(expected)")
+        }
+        let marketChecks: [(NativeGame?, NativeRelease?, String, String, NativeLaunchStatus)] = [
+            (old.package.game, old.package, "9", "2.40.16", .waiting),
+            (nil, old.package, "9", "2.40.16", .waiting),
+            (old.package.game, new.package, "10", "2.40.16", .update),
+            (nil, new.package, "10", "2.40.16", .install),
+            (new.package.game, patch.package, "10", "2.40.17", .waiting),
+            (new.package.game, nil, "10", "2.40.9", .ready),
+            (new.package.game, nil, "11", "2.40.16", .waiting)
+        ]
+        for (installed, available, build, version, expected) in marketChecks {
+            let status = NativeLaunchStatus.resolve(installed: installed, available: available, official: build,
+                                                    requiredVersion: version)
+            try require(status == expected, "官方客户端 \(version)、PC 构建 \(build) 时应为 \(expected)，实际为 \(status)")
         }
     }
 
@@ -150,16 +164,16 @@ enum NativeGameTests {
         let package: NativeRelease
     }
 
-    private static func release(in updates: URL, binary: URL, build: String,
+    private static func release(in updates: URL, binary: URL, build: String, version: String = "2.39.10",
                                 revision: Int? = nil, nested: Bool = false) throws -> Fixture {
         let current = updates.appendingPathComponent("current")
         let app = current.appendingPathComponent("BD2Game.app")
-        try makeApp(at: app, binary: binary, build: build, revision: revision, nested: nested)
+        try makeApp(at: app, binary: binary, build: build, revision: revision, version: version, nested: nested)
         let info = try command("/usr/bin/codesign", ["-d", "--verbose=4", "--arch", "arm64", app.path])
         guard let hash = info.components(separatedBy: .newlines).first(where: { $0.hasPrefix("CDHash=") }) else {
             throw CheckFailure("测试应用没有 arm64 签名摘要")
         }
-        let manifest: [String: Any] = ["pcBuild": build, "gameVersion": "2.39.10", "portRevision": revision ?? 1,
+        let manifest: [String: Any] = ["pcBuild": build, "gameVersion": version, "portRevision": revision ?? 1,
                                        "cdHash": String(hash.dropFirst("CDHash=".count))]
         try JSONSerialization.data(withJSONObject: manifest).write(to: current.appendingPathComponent("release.json"))
         let store = NativeGameStore(updates: updates)
@@ -168,7 +182,7 @@ enum NativeGameTests {
     }
 
     private static func makeApp(at app: URL, binary: URL, build: String, revision: Int?,
-                                id: String = "local.bd2.game", nested: Bool = false) throws {
+                                version: String = "2.39.10", id: String = "local.bd2.game", nested: Bool = false) throws {
         let contents = app.appendingPathComponent("Contents")
         let executable = contents.appendingPathComponent("MacOS/UnityPlayer")
         let data = contents.appendingPathComponent("Resources/data")
@@ -179,7 +193,7 @@ enum NativeGameTests {
         try Data("游戏资源".utf8).write(to: data)
         var info: [String: Any] = ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL",
                                    "CFBundleExecutable": "UnityPlayer", "CFBundleVersion": build,
-                                   "CFBundleShortVersionString": "2.39.10"]
+                                   "CFBundleShortVersionString": version]
         info["BD2PortRevision"] = revision
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: contents.appendingPathComponent("Info.plist"))
