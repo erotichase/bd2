@@ -15,21 +15,12 @@ public static class BD2FramePacing {
 
     private static readonly PresentationChanged callback = OnPresentationChanged;
     private static SynchronizationContext unityContext;
-    private static int unityThread;
-    private static bool watching, stopping, title;
+    private static Thread unityThread;
+    private static bool stopping, title;
     private static bool powerSaving;
     private static WindowVisibility visibility = WindowVisibility.Foreground;
     private static ThermalState thermal;
     private static int refresh = 60, requested = -1, requestedSync = 1;
-
-    private static void Start() {
-        if (watching || stopping) return;
-        watching = true;
-        unityThread = Thread.CurrentThread.ManagedThreadId;
-        unityContext = SynchronizationContext.Current;
-        Application.quitting += Stop;
-        BD2WatchPresentation(callback);
-    }
 
     private static void Stop() {
         stopping = true;
@@ -38,7 +29,7 @@ public static class BD2FramePacing {
     }
 
     private static void OnPresentationChanged(int state, int hz, int lowPower, int pressure) {
-        if (Thread.CurrentThread.ManagedThreadId != unityThread) {
+        if (Thread.CurrentThread != unityThread) {
             unityContext?.Post(_ => SetPresentation(state, hz, lowPower, pressure), null);
             return;
         }
@@ -55,19 +46,16 @@ public static class BD2FramePacing {
 
     public static void SetTargetFrameRate(int rate) {
         requested = rate;
-        Start();
         Apply();
     }
 
     public static void SetVSyncCount(int count) {
         requestedSync = count;
-        Start();
         Apply();
     }
 
     public static void SetTitle(bool active) {
         title = active;
-        Start();
         Apply();
     }
 
@@ -76,6 +64,13 @@ public static class BD2FramePacing {
     public static int GetRequestedVSync() => requestedSync;
 
     private static void Apply() {
+        if (unityThread == null) {
+            // 注册时原生端可能同步回调，再次进入 Apply。
+            unityThread = Thread.CurrentThread;
+            unityContext = SynchronizationContext.Current;
+            Application.quitting += Stop;
+            BD2WatchPresentation(callback);
+        }
         if (stopping) return;
         int updates = Math.Min(requested > 0 ? requested : 60, refresh);
         // 标题和后台保留游戏原有的定时器及 FixedUpdate，单独控制 Metal 提交次数。

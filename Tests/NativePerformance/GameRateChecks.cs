@@ -25,7 +25,43 @@ public static class GameRateChecks {
         throw new MissingMethodException("没有找到 AppManager.SetFrameRate(enum) 公共设置入口");
     }
 
-    public static IEnumerator Run(string output) {
+    public static IEnumerator Run(string output, TitleFrameProbe probe) {
+        string size = Environment.GetEnvironmentVariable("BD2_BENCH_RESOLUTION");
+        var dimensions = string.IsNullOrEmpty(size) ? null : Array.ConvertAll(size.Split('x'), int.Parse);
+        string monitor = Environment.GetEnvironmentVariable("BD2_BENCH_MONITOR");
+        DisplayInfo? display = null;
+        if (!string.IsNullOrEmpty(monitor)) {
+            var screens = new List<DisplayInfo>();
+            Screen.GetDisplayLayout(screens);
+            int index = int.Parse(monitor) - 1;
+            if (index < 0 || index >= screens.Count) {
+                File.WriteAllText(Path.Combine(output, "rates-error"), "未找到指定的 Unity 显示器 " + monitor);
+                yield break;
+            }
+            display = screens[index];
+        }
+        AsyncOperation moving = null;
+        bool WindowReady() {
+            if (display.HasValue && !display.Value.Equals(Screen.mainWindowDisplayInfo)) {
+                var target = display.Value;
+                if (moving == null || moving.isDone)
+                    moving = Screen.MoveMainWindowTo(in target, Vector2Int.zero);
+                return false;
+            }
+            if (dimensions == null || (Screen.width == dimensions[0] && Screen.height == dimensions[1])) return true;
+            Screen.SetResolution(dimensions[0], dimensions[1], FullScreenMode.Windowed);
+            return false;
+        }
+        // 标题加载和跨屏都可能改变渲染尺寸，每次预热前也重新核对。
+        double deadline = Time.realtimeSinceStartupAsDouble + 5;
+        while (!WindowReady()) {
+            if (Time.realtimeSinceStartupAsDouble >= deadline) {
+                File.WriteAllText(Path.Combine(output, "rates-error"),
+                    $"无法准备测试窗口，当前为 {Screen.mainWindowDisplayInfo.name} {Screen.width}x{Screen.height}");
+                yield break;
+            }
+            yield return new WaitForSecondsRealtime(0.1f);
+        }
         var managerType = Type.GetType("AppManager, Assembly-CSharp", true);
         var manager = UnityEngine.Object.FindObjectOfType(managerType);
         var setting = FindFrameRateSetting(managerType);
@@ -35,33 +71,46 @@ public static class GameRateChecks {
         Action<int> selectRate = fps => setting.Invoke(manager,
             new[] { Enum.Parse(setting.GetParameters()[0].ParameterType, "FPS" + fps) });
         var path = Path.Combine(output, "rates.tsv");
-        File.WriteAllText(path, "测试段\t更新FPS\t渲染FPS\tP50ms\tP95ms\t目标更新\tvSync\t渲染间隔\t焦点帧\t总帧\t固定时间步\t最大时间步\tstart_ticks\tend_ticks\n");
+        File.WriteAllText(path, "测试段\t更新FPS\t渲染FPS\tP50ms\tP95ms\t目标更新\tvSync\t渲染间隔\t焦点帧\t总帧\t固定时间步\t最大时间步\tstart_ticks\tend_ticks\t渲染帧\t采样秒数\t重采次数\t宽\t高\t显示Hz\t场景\t控件签名\n");
         try {
             title.Invoke(null, new object[] { false });
+            string menuScreen = Environment.GetEnvironmentVariable("BD2_BENCH_MENU_SCREEN");
+            bool SameMenuScreen(string stage, string ui) {
+                string screen = stage + "/" + ui;
+                if (string.IsNullOrEmpty(menuScreen)) menuScreen = screen;
+                return screen == menuScreen;
+            }
             foreach (int fps in new[] { 30, 60, 120, 60 }) {
+                while (!Application.isFocused) yield return null;
                 selectRate(fps);
-                yield return Sample(path, "公共设置" + fps, 3);
+                // 与后面的同步对照一样观察 12 秒，让短时长帧在各档都有足够的采样时间。
+                yield return Sample(probe, path, "公共设置" + fps, 12, WindowReady, acceptScreen: SameMenuScreen);
+                if (getRate != null && (int)getRate.Invoke(null, null) != fps) {
+                    File.WriteAllText(Path.Combine(output, "rates-error"), "采样结束时玩家帧率档位已改变：" + fps);
+                    yield break;
+                }
             }
             // 在标题暂时降帧时，将玩家的真实偏好由 120 切到 60，再离开标题调度。
             title.Invoke(null, new object[] { true });
             selectRate(120);
             selectRate(60);
             title.Invoke(null, new object[] { false });
-            yield return Sample(path, "标题内120改60后返回", 3);
-            if (getRate != null && (int)getRate.Invoke(null, null) != 60)
-                throw new InvalidOperationException("标题限速期间切换的玩家偏好没有保留");
+            yield return Sample(probe, path, "标题内120改60后返回", 3, WindowReady);
+            if (getRate != null && (int)getRate.Invoke(null, null) != 60) {
+                File.WriteAllText(Path.Combine(output, "rates-error"), "标题限速期间切换的玩家偏好没有保留");
+                yield break;
+            }
 
             // 同一 PID、同一真实显示器依次测量。仅本测试副本短暂覆盖同步参数。
             foreach (int divisor in new[] { 0, 2, 0 }) {
-                QualitySettings.vSyncCount = divisor;
-                yield return Sample(path, "60帧_vSync" + divisor, 12);
+                yield return Sample(probe, path, "60帧_vSync" + divisor, 12, WindowReady, divisor);
             }
             VerifySyntheticInputs(output, pacing, selectRate);
         }
         finally {
             title.Invoke(null, new object[] { true });
         }
-        yield return Sample(path, "恢复标题", 3);
+        yield return Sample(probe, path, "恢复标题", 3, WindowReady);
         File.WriteAllText(Path.Combine(output, "rates-done"), "1");
     }
 
@@ -101,30 +150,58 @@ public static class GameRateChecks {
         }
     }
 
-    private static IEnumerator Sample(string path, string name, double duration) {
-        yield return new WaitForSecondsRealtime(1.25f);
+    private static string ReadForegroundPeriod(string marker) {
+        try { return File.ReadAllText(marker); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    private static IEnumerator Sample(TitleFrameProbe probe, string path, string name, double duration,
+                                      Func<bool> windowReady, int? syncOverride = null, Func<string, string, bool> acceptScreen = null) {
         var deltas = new List<double>(2048);
-        int rendered = 0, focused = 0;
-        double start = Time.realtimeSinceStartupAsDouble;
-        double last = start;
-        ulong firstTick = mach_absolute_time();
-        while (last - start < duration) {
-            yield return null;
-            double now = Time.realtimeSinceStartupAsDouble;
-            deltas.Add((now - last) * 1000);
-            last = now;
-            if (OnDemandRendering.willCurrentFrameRender)
-                rendered++;
-            if (Application.isFocused)
-                focused++;
+        string marker = Path.Combine(Path.GetDirectoryName(path), "foreground-period");
+        for (int retry = 0; ; retry++) {
+            string period;
+            while (!Application.isFocused || (period = ReadForegroundPeriod(marker)) == null || !windowReady())
+                yield return new WaitForSecondsRealtime(0.1f);
+            int losses = probe.FocusLosses;
+            if (syncOverride.HasValue) QualitySettings.vSyncCount = syncOverride.Value;
+            yield return new WaitForSecondsRealtime(1.25f);
+            if (!Application.isFocused || losses != probe.FocusLosses || period != ReadForegroundPeriod(marker)) continue;
+
+            deltas.Clear();
+            string stage = probe.Stage(), ui = TitleFrameProbe.UISignature();
+            int firstRender = probe.RenderedFrames, width = Screen.width, height = Screen.height;
+            int target = Application.targetFrameRate, sync = QualitySettings.vSyncCount;
+            if (syncOverride.HasValue && sync != syncOverride.Value) continue;
+            int interval = OnDemandRendering.renderFrameInterval;
+            ulong firstTick = mach_absolute_time();
+            double start = Time.realtimeSinceStartupAsDouble, last = start;
+            while (last - start < duration) {
+                yield return null;
+                if (!Application.isFocused || losses != probe.FocusLosses || Screen.width != width || Screen.height != height ||
+                    Application.targetFrameRate != target || QualitySettings.vSyncCount != sync ||
+                    OnDemandRendering.renderFrameInterval != interval) break;
+                double now = Time.realtimeSinceStartupAsDouble;
+                deltas.Add((now - last) * 1000);
+                last = now;
+            }
+            if (last - start < duration) continue;
+
+            ulong lastTick = mach_absolute_time();
+            int rendered = probe.RenderedFrames - firstRender;
+            double seconds = last - start;
+            if (period != ReadForegroundPeriod(marker) || !windowReady() || stage != probe.Stage() || ui != TitleFrameProbe.UISignature()) continue;
+            if (acceptScreen != null && !acceptScreen(stage, ui)) continue;
+            deltas.Sort();
+            // 进入 deltas 的每一帧都有焦点。验收时再与 Update 独立写出的逐帧标记核对。
+            var values = new[] {deltas.Count / seconds, rendered / seconds, deltas[(deltas.Count - 1) / 2],
+                deltas[(int)Math.Ceiling(deltas.Count * .95) - 1], target, sync, interval, deltas.Count, deltas.Count,
+                Time.fixedDeltaTime, Time.maximumDeltaTime};
+            File.AppendAllText(path, name + "\t" + String.Join("\t", Array.ConvertAll(values, x => x.ToString("0.#####", CultureInfo.InvariantCulture))) +
+                "\t" + firstTick + "\t" + lastTick + "\t" + rendered + "\t" + seconds.ToString("R", CultureInfo.InvariantCulture) +
+                "\t" + retry + "\t" + width + "\t" + height + "\t" + Screen.currentResolution.refreshRateRatio.value.ToString("0.###", CultureInfo.InvariantCulture) +
+                "\t" + stage + "\t" + ui + "\n");
+            yield break;
         }
-        ulong lastTick = mach_absolute_time();
-        deltas.Sort();
-        var values = new[] {deltas.Count/(last-start), rendered/(last-start),
-            deltas[(deltas.Count-1)/2], deltas[(int)Math.Ceiling(deltas.Count*.95)-1],
-            Application.targetFrameRate, QualitySettings.vSyncCount, OnDemandRendering.renderFrameInterval,
-            focused, deltas.Count, Time.fixedDeltaTime, Time.maximumDeltaTime};
-        File.AppendAllText(path, name + "\t" + String.Join("\t", Array.ConvertAll(values, x => x.ToString("0.#####", CultureInfo.InvariantCulture))) +
-                          "\t" + firstTick + "\t" + lastTick + "\n");
     }
 }

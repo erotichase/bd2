@@ -2,17 +2,27 @@
 #import <WebKit/WebKit.h>
 #import <unistd.h>
 
-// 直接链接发布桥接文件。测试宿主只代替 Unity 的原生事件接收端。
+// 夹具提供 Unity 的宿主窗口和事件接收端，网页和导航走发布版桥接。
 typedef void (*NavigationEvent)(int, const char *, const char *);
 extern void *BD2WebCreate(int, NavigationEvent, int, int, int, const char *);
 extern void BD2WebSetCallbackOwner(void *, int);
 extern void WebView_destroy(void *);
+extern void WebView_executeJavaScript(void *, const char *, const char *);
 extern int sandbox_check(pid_t pid, const char *operation, int filter, ...);
 
 static NSString *const callbackURL = @"neo://success?offline=BD2_FIXTURE_ONLY%2B%2F%3D&blank=&item=a&item=b#fixture";
 static NSMutableArray<NSNumber *> *recipients;
+static NSMutableSet<NSString *> *scriptResults;
 static BOOL payloadUnchanged;
 static NSUInteger finishedLoads;
+
+// 固定测试应用的主窗口，使离线导航检查可在后台运行。
+@interface CallbackTestApplication : NSApplication
+@property(nonatomic, strong) NSWindow *hostWindow;
+@end
+@implementation CallbackTestApplication
+- (NSWindow *)mainWindow { return self.hostWindow; }
+@end
 
 static void check(BOOL result, NSString *message) {
     fprintf(result ? stdout : stderr, "%s %s\n", result ? "通过" : "失败", message.UTF8String);
@@ -21,6 +31,7 @@ static void check(BOOL result, NSString *message) {
 
 static void receiveEvent(int identifier, const char *method, const char *value) {
     if (!strcmp(method, "HandleLoadFinished")) ++finishedLoads;
+    if (!strcmp(method, "HandleJavaScriptResult")) [scriptResults addObject:[NSString stringWithUTF8String:value]];
     if (strcmp(method, "HandleUrlChanged") || strncmp(value, "neo:", 4)) return;
     [recipients addObject:@(identifier)];
     payloadUnchanged &= [callbackURL isEqualToString:[NSString stringWithUTF8String:value]];
@@ -119,8 +130,8 @@ static void *verifyView(NSWindow *window, int identifier, int owner) {
     void *handle = BD2WebCreate(identifier, receiveEvent, 0, 0, 0, NULL);
     check(handle != NULL, @"生产入口创建临时 WKWebView");
     WKWebView *view = (WKWebView *)window.contentView.subviews.lastObject;
-    check([view isKindOfClass:WKWebView.class] && !view.configuration.websiteDataStore.isPersistent,
-          @"浏览器使用非持久数据存储");
+    check([view isKindOfClass:WKWebView.class] && view.window == window && !view.configuration.websiteDataStore.isPersistent,
+          @"非持久 WebKit 视图已挂到测试窗口");
     if (owner) BD2WebSetCallbackOwner(handle, owner);
     PolicyObservation *observer = [PolicyObservation new];
     observer.bridge = view.navigationDelegate;
@@ -165,20 +176,25 @@ int main(int argc, const char *argv[]) {
             }
         }
         check(!globalScheme, @"发布应用未声明全局登录回调方案");
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        [NSApp finishLaunching];
+        CallbackTestApplication *app = [CallbackTestApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        [app finishLaunching];
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(30, 30, 360, 180)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         window.title = @"原生 WebKit 离线测试";
         window.releasedWhenClosed = NO;
-        [NSApp activateIgnoringOtherApps:YES];
-        [window makeKeyAndOrderFront:nil];
-        [window makeMainWindow];
-        check(waitUntil(^BOOL { return NSApp.mainWindow == window || NSApp.keyWindow == window; }, 5), @"测试窗口已成为原生桥接的宿主");
+        app.hostWindow = window;
         recipients = [NSMutableArray new];
         payloadUnchanged = YES;
         void *parent = verifyView(window, 101, 101);
+        scriptResults = [NSMutableSet new];
+        WebView_executeJavaScript(parent, "'a,b'", "text");
+        WebView_executeJavaScript(parent, "42", "number");
+        WebView_executeJavaScript(parent, "({items:[1,2]})", "json");
+        WebView_executeJavaScript(parent, "void 0", "empty");
+        NSSet *expected = [NSSet setWithArray:@[@"text,a,b", @"number,42", @"json,{\"items\":[1,2]}", @"empty,"]];
+        check(waitUntil(^BOOL { return [scriptResults isEqualToSet:expected]; }, 8),
+              @"JavaScript 字符串、数字、JSON 和空结果携带各自的调用标识");
         void *unregistered = verifyView(window, 202, 0);
         WebView_destroy(unregistered);
         // Unity 在创建子视图时显式传入父 owner。父、子两个原生视图在投递期间均存活。

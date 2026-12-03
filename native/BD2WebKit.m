@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "BD2Window.h"
 #import <WebKit/WebKit.h>
 
 typedef void (*NavigationEvent)(int, const char *, const char *);
@@ -71,7 +71,7 @@ static BD2Browser *browser(void *handle) { return (__bridge BD2Browser *)handle;
 static NSString *string(const char *value) { return value ? [NSString stringWithUTF8String:value] : nil; }
 
 void *BD2WebCreate(int identifier, NavigationEvent callback, int persistent, int autoplay, int mobile, const char *applicationAgent) {
-    NSView *host = (NSApp.mainWindow ?: NSApp.keyWindow).contentView;
+    NSView *host = BD2GameWindow().contentView;
     if (!host) return NULL;
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = persistent ? WKWebsiteDataStore.defaultDataStore : WKWebsiteDataStore.nonPersistentDataStore;
@@ -127,10 +127,14 @@ void WebView_executeJavaScript(void *h, const char *script, const char *resultID
     NSString *identifier = string(resultID);
     [b.view evaluateJavaScript:string(script) completionHandler:^(id value, NSError *error) {
         if (!identifier.length) return;
-        NSString *result = [value isKindOfClass:NSString.class] ? value : [value description];
-        if (value && [NSJSONSerialization isValidJSONObject:value]) {
-            NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+        NSString *result;
+        if ([value isKindOfClass:NSString.class]) {
+            result = value;
+        } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
+            NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:NULL];
             result = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        } else {
+            result = [value description];
         }
         [b emit:"HandleJavaScriptResult" value:[NSString stringWithFormat:@"%@,%@", identifier, result ?: @""]];
     }];

@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "BD2Window.h"
 #include <stdint.h>
 #include <math.h>
 #include <stdlib.h>
@@ -19,12 +19,8 @@ char *BD2MetalGenerationPath(void) {
     return realpath(current.fileSystemRepresentation, NULL);
 }
 
-static NSWindow *gameWindow(void) {
-    return NSApp.mainWindow ?: NSApp.keyWindow;
-}
-
 void BD2ConfigureWindow(void) {
-    NSWindow *window = gameWindow();
+    NSWindow *window = BD2GameWindow();
     window.styleMask |= NSWindowStyleMaskResizable;
     window.contentResizeIncrements = NSMakeSize(1, 1);
     window.collectionBehavior = (window.collectionBehavior & ~(NSWindowCollectionBehaviorFullScreenNone |
@@ -33,7 +29,7 @@ void BD2ConfigureWindow(void) {
 }
 
 int BD2WindowFrame(void *unused, BD2Rect *out) {
-    NSWindow *window = gameWindow();
+    NSWindow *window = BD2GameWindow();
     if (!out || !window || !NSScreen.screens.count) return 0;
     NSRect rect = window.frame;
     CGFloat top = NSMaxY(NSScreen.screens[0].frame);
@@ -43,7 +39,7 @@ int BD2WindowFrame(void *unused, BD2Rect *out) {
 }
 
 int BD2ContentFrame(void *unused, BD2Rect *out) {
-    NSWindow *window = gameWindow();
+    NSWindow *window = BD2GameWindow();
     if (!out || !window) return 0;
     NSSize size = window.contentView.bounds.size;
     *out = (BD2Rect){0, 0, lround(size.width), lround(size.height)};
@@ -51,7 +47,7 @@ int BD2ContentFrame(void *unused, BD2Rect *out) {
 }
 
 int BD2PositionWindow(void *unused, void *insertAfter, int x, int y, int width, int height, unsigned flags) {
-    NSWindow *window = gameWindow();
+    NSWindow *window = BD2GameWindow();
     if (!window || !NSScreen.screens.count) return 0;
     NSRect frame = window.frame;
     if (!(flags & 1) && width > 0 && height > 0) frame.size = NSMakeSize(width, height);

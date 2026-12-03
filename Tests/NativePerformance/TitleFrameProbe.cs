@@ -19,6 +19,9 @@ public sealed class TitleFrameProbe : MonoBehaviour {
     private int recorded;
     private bool measureStates;
     private bool rateTestStarted, testRates;
+    internal int FocusLosses { get; private set; }
+    internal int RenderedFrames { get; private set; }
+    private int lastRenderedFrame = -1;
     private RawImage sky;
     private Camera[] cameras;
     private int[] cameraPasses;
@@ -45,16 +48,38 @@ public sealed class TitleFrameProbe : MonoBehaviour {
         testRates = Environment.GetEnvironmentVariable("BD2_TEST_RATES") == "1";
         measureStates = Environment.GetEnvironmentVariable("BD2_BENCH_STATES") == "1";
         Directory.CreateDirectory(output);
+        if (testRates) {
+            RenderPipelineManager.endCameraRendering += OnEndCamera;
+            OnApplicationFocus(Application.isFocused);
+        }
         File.WriteAllText(Path.Combine(output, "ready"), "1");
     }
-    private string Stage() {
+    void OnApplicationFocus(bool focused) {
+        if (!testRates) return;
+        var marker = Path.Combine(output, "needs-focus");
+        if (focused) {
+            File.Delete(marker);
+        } else {
+            FocusLosses++;
+            File.WriteAllText(marker, "");
+        }
+    }
+    private void OnEndCamera(ScriptableRenderContext context, Camera camera) {
+        // 标题的多台相机可能在同一帧结束渲染。只计一次实际输出到屏幕的游戏相机帧。
+        if (camera.cameraType != CameraType.Game || camera.targetDisplay != 0 ||
+            camera.targetTexture != null || lastRenderedFrame == Time.frameCount)
+            return;
+        lastRenderedFrame = Time.frameCount;
+        RenderedFrames++;
+    }
+    internal string Stage() {
         if (GameObject.Find("AgreementPopupUI(Clone)") != null)
             return "agreement";
         if (GameObject.Find("LanguageSettingPopupUI(Clone)") != null)
             return "language";
         return "title";
     }
-    private static string UISignature() {
+    internal static string UISignature() {
         // 仅在区间边界散列活动控件的固定层级名，从不记录界面文本或账号数据。
         var paths = new List<string>();
         foreach (var button in Resources.FindObjectsOfTypeAll<Selectable>()) {
@@ -92,6 +117,7 @@ public sealed class TitleFrameProbe : MonoBehaviour {
     }
     void OnDestroy() {
         RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
+        if (testRates) RenderPipelineManager.endCameraRendering -= OnEndCamera;
     }
     private void CameraState() {
         var line = new StringBuilder();
@@ -144,9 +170,9 @@ public sealed class TitleFrameProbe : MonoBehaviour {
             }
             return;
         }
-        if (!rateTestStarted && testRates && now - stableSince >= 2.5) {
+        if (!rateTestStarted && testRates && Application.isFocused && now - stableSince >= 2.5) {
             rateTestStarted = true;
-            StartCoroutine(GameRateChecks.Run(output));
+            StartCoroutine(GameRateChecks.Run(output, this));
         }
         if (recorded < frameTicks.Length) {
             frameTicks[recorded] = mach_absolute_time();

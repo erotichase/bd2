@@ -5,10 +5,13 @@ import ctypes as c
 import json
 import os
 from pathlib import Path
+import plistlib
 import struct
 import subprocess
 import sys
 import time
+
+from rate_results import read_rate_results
 
 
 class Usage(c.Structure):
@@ -26,6 +29,18 @@ libproc = c.CDLL("/usr/lib/libproc.dylib")
 sandbox = c.CDLL("/usr/lib/libsandbox.1.dylib")
 root = Path(sys.argv[1]).resolve()
 plan = sys.argv[2] if len(sys.argv) > 2 else "foreground"
+menu_screen = os.environ.get("BD2_BENCH_MENU_SCREEN") if plan == "rates" else None
+monitor = os.environ.get("BD2_BENCH_MONITOR") if plan == "rates" else None
+if monitor and not (monitor.isascii() and monitor.isdecimal() and 0 < int(monitor) <= 2147483647):
+    sys.exit("BD2_BENCH_MONITOR 应为从 1 开始的 Unity 显示器编号")
+if menu_screen and (menu_screen.count("/") != 1 or not all(menu_screen.split("/"))):
+    sys.exit("BD2_BENCH_MENU_SCREEN 应为基线报告中的 stage/ui_signature")
+requested_size = None
+if len(sys.argv) > 3 and sys.argv[3]:
+    parts = sys.argv[3].split("x")
+    if len(parts) != 2 or not all(p.isascii() and p.isdecimal() and int(p) > 0 for p in parts):
+        sys.exit("启动分辨率应为正整数宽x高，例如 1814x1360")
+    requested_size = tuple(map(int, parts))
 if plan not in (
     "foreground",
     "states",
@@ -58,6 +73,11 @@ args = [
     "-logFile",
     "/dev/null",
 ]
+if requested_size:
+    width, height = requested_size
+    args.extend(["-screen-width", str(width), "-screen-height", str(height)])
+if monitor:
+    args.extend(["-monitor", monitor])
 child = subprocess.Popen(
     args,
     cwd=exe.parent,
@@ -68,6 +88,7 @@ child = subprocess.Popen(
         "TMPDIR": str(tmp) + "/",
         "BD2_TITLE_BENCH": str(root),
         "BD2_TEST_RATES": "1" if plan == "rates" else "0",
+        "BD2_BENCH_RESOLUTION": f"{requested_size[0]}x{requested_size[1]}" if requested_size else "",
         "BD2_BENCH_STATES": "1"
         if plan
         in ("states", "minimized", "fullscreen", "rates", "thermal", "thermal-visible")
@@ -80,6 +101,12 @@ child = subprocess.Popen(
 )
 samples = []
 focus = None
+rate_windows = []
+focus_requests = 0
+foreground_period = root / "foreground-period"
+rate_foreground = False
+rate_display = None
+rate_geometry = None
 started = time.monotonic()
 controller = None
 windows = {}
@@ -149,11 +176,38 @@ try:
         raise RuntimeError("新进程没有按预期被阻断网络")
     print("正在测量断网游戏 PID", child.pid, flush=True)
     (root / "pid").write_text(str(child.pid))
-    while child.poll() is None and time.monotonic() - started < (
-        345 if plan.startswith("thermal") else 110
-    ):
+    timeout = 345 if plan.startswith("thermal") else 110
+    if plan == "rates":
+        timeout = 240
+    while child.poll() is None and time.monotonic() - started < timeout:
         capture_cpu()
-        if focus is None:
+        if plan == "rates":
+            if time.monotonic() >= next_check and (root / "ready").exists():
+                state = window("status")
+                tick = system.mach_absolute_time()
+                rate_windows.append({"ticks": tick, **state})
+                foreground = state["active"] and state["onscreen"] and not state["hidden"] and not state["minimized"]
+                if foreground != rate_foreground or (foreground and state["display_id"] != rate_display):
+                    # 探针在采样两端核对同一段前台时间，系统先于 Unity 察觉的失焦也会触发重采。
+                    if foreground:
+                        pending = root / ".foreground-period"
+                        pending.write_text(str(tick))
+                        pending.replace(foreground_period)
+                        if rate_geometry is None:
+                            rate_geometry = window("geometry")
+                    else:
+                        foreground_period.unlink(missing_ok=True)
+                    rate_foreground = foreground
+                    rate_display = state["display_id"]
+                if not state["hidden"] and not state["minimized"] and (
+                    not state["active"] or not state["onscreen"] or (root / "needs-focus").exists()
+                ):
+                    focus = window("focus")
+                    focus_requests += 1
+                elif focus is None:
+                    focus = state
+                next_check = time.monotonic() + 0.75
+        elif focus is None:
             if plan == "thermal-visible" and (root / "camera.txt").exists():
                 focus = window("status")
                 if focus["active"]:
@@ -270,9 +324,9 @@ try:
                 else:
                     break
                 phase_started = time.monotonic()
-        if plan == "rates" and (root / "rates-done").is_file():
+        if plan == "rates" and ((root / "rates-done").is_file() or (root / "rates-error").is_file()):
             break
-        if (root / "complete").is_file():
+        if plan != "rates" and (root / "complete").is_file():
             break
         time.sleep(0.085)
 finally:
@@ -297,10 +351,12 @@ finally:
             child.wait(timeout=5)
 
 
+sample_ticks = [tick for tick, _ in samples]
+
+
 def cpu_at(t):
-    times = [s[0] for s in samples]
-    i = bisect.bisect_left(times, t)
-    if i == 0 or i == len(times):
+    i = bisect.bisect_left(sample_ticks, t)
+    if i == 0 or i == len(sample_ticks):
         return None
     lo, hi = samples[i - 1], samples[i]
     return lo[1] + (hi[1] - lo[1]) * (t - lo[0]) / (hi[0] - lo[0])
@@ -351,11 +407,11 @@ for row in (
     blocks.append(block)
 # 帧标记只在退出时写出，隐藏期间没有 Update 也能用外部时钟给出零帧结果。
 marks = root / "frame-marks.bin"
-if windows and not marks.exists():
+if (windows or plan == "rates") and not marks.is_file():
     sys.exit("原生游戏没有在退出时写出帧标记")
 if marks.is_file():
     events = list(struct.iter_unpack("<QB", marks.read_bytes()))
-    for name, r in windows.items():
+    for r in windows.values():
         start, end = r["start_ticks"], r["end_ticks"]
         lo, hi = cpu_at(start), cpu_at(end)
         if hi is None:
@@ -366,13 +422,14 @@ if marks.is_file():
             r["end_ticks"] = end
             r["seconds"] *= (end - start) / (requested_end - start)
         flags = [flag for tick, flag in events if start <= tick < end]
+        rendered = sum(bool(f & 2) for f in flags)
         r.update(
             cpu_core_equivalents=round((hi - lo) / (end - start), 4),
             frames=len(flags),
             focused_frames=sum(bool(f & 1) for f in flags),
             fps=round(len(flags) / r["seconds"], 2),
-            rendered_frames=sum(bool(f & 2) for f in flags),
-            render_fps=round(sum(bool(f & 2) for f in flags) / r["seconds"], 2),
+            rendered_frames=rendered,
+            render_fps=round(rendered / r["seconds"], 2),
         )
 summary = {
     "phases": windows,
@@ -383,6 +440,31 @@ summary = {
     "exit": child.returncode,
     "blocks": blocks,
 }
+if plan == "rates":
+    with (exe.parents[1] / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    summary["game"] = {"pc_build": info["CFBundleVersion"], "version": info["CFBundleShortVersionString"],
+                       "port_revision": info.get("BD2PortRevision", 1)}
+    summary["mach_tick_seconds"] = tick_seconds
+    summary["rate_render_counter"] = "RenderPipelineManager.endCameraRendering"
+    summary["requested_render_size"] = requested_size
+    if menu_screen:
+        summary["requested_menu_screen"] = menu_screen
+    if monitor:
+        summary["requested_monitor"] = int(monitor)
+    summary["focus_requests"] = focus_requests
+    summary["rate_windows"] = rate_windows
+    summary["initial_rate_window"] = rate_geometry
+    if (root / "rates-error").is_file():
+        summary["rate_error"] = (root / "rates-error").read_text()
+    elif (root / "rates-done").is_file():
+        try:
+            rate_samples = read_rate_results(root / "rates.tsv", tick_seconds, rate_windows, events, menu_screen=menu_screen)
+            if requested_size and any((r["width"], r["height"]) != requested_size for r in rate_samples):
+                raise ValueError(f"逐档实际渲染尺寸与指定的 {requested_size[0]}x{requested_size[1]} 不符")
+            summary["rates"] = rate_samples
+        except ValueError as error:
+            summary["rate_error"] = str(error)
 (root / "summary.json").write_text(
     json.dumps(summary, ensure_ascii=False, indent=2) + "\n"
 )
@@ -393,7 +475,7 @@ if plan == "states" and set(windows) != {
     "restored",
 }:
     sys.exit("没有完成所有预定窗口状态")
-if not any(
+if plan != "rates" and not any(
     b["stage"] == b["end_stage"]
     and b["same_size"]
     and (b["focused_frames"] == (0 if plan == "thermal-visible" else b["frames"]))
@@ -426,8 +508,10 @@ if plan == "minimized" and set(windows) != {"foreground", "minimized", "restored
 if plan.startswith("thermal") and thermal.get("seconds", 0) < 240:
     sys.exit("未取得连续四分钟的同场景、同控件和前台焦点区间")
 if plan == "rates":
+    if "rate_error" in summary:
+        sys.exit(summary["rate_error"])
     if not (root / "rates-done").is_file():
-        sys.exit("没有完成原版帧率设置入口验证")
+        sys.exit("未完成逐档前台采样，请检查 rates.tsv 和 summary.json 的窗口记录")
     synthetic = root / "synthetic.tsv"
     if synthetic.exists() and not all(
         line.endswith("\tTrue") for line in synthetic.read_text().splitlines()[1:]

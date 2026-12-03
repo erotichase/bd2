@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "BD2Window.h"
 #import <CoreGraphics/CoreGraphics.h>
 #include <math.h>
 
@@ -12,7 +12,7 @@ static void publishPresentation(void) {
     if (!sink) return;
     NSWindow *window = playerWindow;
     if (!window) {
-        window = NSApp.mainWindow ?: NSApp.keyWindow;
+        window = BD2GameWindow();
         if (window.canBecomeMainWindow && ![window isKindOfClass:NSPanel.class]) playerWindow = window;
     }
     int visibility = NSApp.isActive ? 2 : 1;
