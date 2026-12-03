@@ -10,18 +10,15 @@ from pathlib import Path
 import plistlib
 import re
 import sqlite3
-import struct
-import base64
 import tempfile
 import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlsplit
 
-from preprocess_shaders import HEX, LOCAL, ROW, bundle_options
+from resource_catalog import CDN, HEX, LOCAL, bundle_locations, bundle_options
 
 REMOTE = '{BDNetwork.CdnInfo.Info}/StandaloneWindows64/{BDNetwork.CdnInfo.Resolution}/{BDNetwork.CdnInfo.Version}/'
-CDN = 'https://cdn.bd2.pmang.cloud/ServerData/StandaloneWindows64/'
 ORIGINS = {'cdn.bd2.pmang.cloud', 'bd2-cdn.akamaized.net'}
 CHUNK = 1024 * 1024
 
@@ -66,14 +63,10 @@ def resources(catalog):
             if files.setdefault(pair, value) != value:
                 raise ValueError('官方文件清单包含冲突条目')
 
-    index = base64.b64decode(entries['m_EntryDataString'], validate=True)
-    extra = base64.b64decode(entries['m_ExtraDataString'], validate=True)
-    if len(index) < 4 or len(index) != 4 + ROW.size * struct.unpack_from('<I', index)[0]:
-        raise ValueError('资源目录记录数与内容不符')
     result = {}
-    for idx, _, _, _, start, _, _ in ROW.iter_unpack(memoryview(index)[4:]):
-        location = entries['m_InternalIds'][idx].replace('\\', '/')
-        if start < 0 or not location.endswith('.bundle') or location.startswith(LOCAL):
+    for location, extra, start in bundle_locations(entries, validate_base64=True):
+        location = location.replace('\\', '/')
+        if location.startswith(LOCAL):
             continue
         if not location.startswith(REMOTE):
             raise ValueError('资源目录含有无法解析的分发地址')
@@ -81,7 +74,7 @@ def resources(catalog):
         if (any(not char.isprintable() or char in '?#:%' for char in relative)
                 or any(s in ('', '.', '..') for s in relative.split('/'))):
             raise ValueError('官方资源相对路径无效')
-        options = bundle_options(extra, start)
+        options, _ = bundle_options(extra, start)
         key, version, size = options['m_BundleName'], options['m_Hash'], options['m_BundleSize']
         if not HEX.fullmatch(key) or not HEX.fullmatch(version) or size <= 0:
             raise ValueError('资源缓存标识或大小无效')
@@ -96,8 +89,7 @@ def resources(catalog):
     return list(result.values())
 
 
-def stamp(path):
-    st = path.stat()
+def stamp(st):
     return f'{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}'
 
 
@@ -151,7 +143,7 @@ def download(item, base, directory):
             except urllib.error.HTTPError as error:
                 if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
                     raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead, OSError):
+            except (OSError, http.client.IncompleteRead):
                 if attempt == 2:
                     raise
             time.sleep(0.3 * 2 ** attempt)
@@ -163,19 +155,20 @@ def sync_one(item, base, cache, previous):
     directory = cache / item.key / item.version
     data = directory / '__data'
     expected = item.md5 or (previous[1] if previous else '')
-    if data.is_file() and data.stat().st_size == item.size:
-        before = stamp(data)
+    metadata = data.stat() if data.is_file() else None
+    if metadata is not None and metadata.st_size == item.size:
+        before = stamp(metadata)
         if previous == (before, expected):
             write_info(directory)
             return 'reused', before, expected
         if expected:
             with data.open('rb') as stream:
                 digest = hashlib.file_digest(stream, 'md5').hexdigest()
-            if digest == expected and stamp(data) == before:
+            if digest == expected and stamp(data.stat()) == before:
                 write_info(directory)
                 return 'verified', before, expected
     digest = download(item, base, directory)
-    return 'downloaded', stamp(data), digest
+    return 'downloaded', stamp(data.stat()), digest
 
 
 def sync_resources(catalog_path, download_cache, state_root, progress):

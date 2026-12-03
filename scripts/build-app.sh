@@ -27,16 +27,5 @@ done
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict --all-architectures "$bundle"
 
-# 将已通过签名检查的新包发布到 dist，构建失败时保留已有版本。
-xcrun swift - "$bundle" "$destination" <<'SWIFT'
-import Foundation
-let files = FileManager.default
-let source = URL(fileURLWithPath: CommandLine.arguments[1])
-let destination = URL(fileURLWithPath: CommandLine.arguments[2])
-if files.fileExists(atPath: destination.path) {
-    _ = try files.replaceItemAt(destination, withItemAt: source, options: .usingNewMetadataOnly)
-} else {
-    try files.moveItem(at: source, to: destination)
-}
-SWIFT
+"${PYTHON:-"$project_dir/.build/native-python/bin/python"}" "$project_dir/scripts/publish_directory.py" "$bundle" "$destination"
 printf '已构建通用应用 %s\n' "$destination"

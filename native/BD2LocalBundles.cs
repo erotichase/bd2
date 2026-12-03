@@ -15,8 +15,7 @@ public static class BD2LocalBundles {
         internal long Size;
         internal bool? Verified;
     }
-    private static readonly string assets = Application.streamingAssetsPath;
-    private static readonly string localRoot = assets + "/aa";
+    private static readonly string localRoot;
     private static readonly Dictionary<string, Bundle> local = new Dictionary<string, Bundle>(StringComparer.Ordinal);
     private static readonly Dictionary<string, Bundle> converted = new Dictionary<string, Bundle>(StringComparer.Ordinal);
     private static readonly Dictionary<string, Bundle> supplemental = new Dictionary<string, Bundle>(StringComparer.Ordinal);
@@ -26,6 +25,8 @@ public static class BD2LocalBundles {
     [DllImport("libSystem.B.dylib", EntryPoint = "free")] private static extern void Free(IntPtr pointer);
 
     static BD2LocalBundles() {
+        string assets = Application.streamingAssetsPath;
+        localRoot = assets + "/aa";
         ReadIndex(Path.Combine(assets, "bd2-metal"), true);
         var pointer = BD2MetalGenerationPath();
         if (pointer == IntPtr.Zero) return;

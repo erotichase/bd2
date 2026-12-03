@@ -1,6 +1,5 @@
 """启动前或打包时，离线预处理当前 Addressables 目录的全部已下载图形资源。"""
 import argparse
-import base64
 from collections import Counter
 from contextlib import contextmanager
 import fcntl
@@ -8,7 +7,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import struct
@@ -23,12 +21,9 @@ from UnityPy.exceptions import TypeTreeError, UnityVersionFallbackError
 from UnityPy.files import BundleFile
 from UnityPy.streams import EndianBinaryReader
 from metal_shaders import Compiler, DX11, METAL, convert_shader, entries, metal_envelope, program_offset, u32
-from resource_catalog import market_info
+from resource_catalog import HEX, LOCAL, bundle_locations, bundle_options, market_info, prepare_catalog
 from shader_inventory import GPU_CLASSES, shader_inventory
 
-LOCAL = '{UnityEngine.AddressableAssets.Addressables.RuntimePath}'
-ROW = struct.Struct('<7i')
-HEX = re.compile(r'[a-f0-9]{32}')
 CACHE_FORMAT = 1
 
 
@@ -38,32 +33,14 @@ class BundleChecksum(BundleFile):
         self.crc = zlib.crc32(reader.bytes)
 
 
-def bundle_options(extra, start):
-    if extra[start] != 7:
-        raise ValueError('无法识别 Addressables 资源元数据类型')
-    offset = start + 1
-    for _ in range(2):
-        offset += 1 + extra[offset]
-    length, = struct.unpack_from('<I', extra, offset)
-    return json.loads(extra[offset + 4:offset + 4 + length].decode('utf-16-le'))
-
-
 def catalog_bundles(catalog):
-    ids = catalog['m_InternalIds']
-    extra = base64.b64decode(catalog['m_ExtraDataString'])
-    rows = base64.b64decode(catalog['m_EntryDataString'])
-    if len(rows) != 4 + ROW.size * struct.unpack_from('<I', rows)[0]:
-        raise ValueError('Addressables 位置表不完整')
     remote = {}
     local = set()
-    for idx, _, _, _, start, _, _ in ROW.iter_unpack(memoryview(rows)[4:]):
-        location = ids[idx]
-        if start < 0 or not location.endswith('.bundle'):
-            continue
+    for location, extra, start in bundle_locations(catalog):
         if location.startswith(LOCAL):
             local.add(location)
             continue
-        opts = bundle_options(extra, start)
+        opts, _ = bundle_options(extra, start)
         key, version = opts['m_BundleName'], opts['m_Hash']
         if not all(isinstance(v, str) and HEX.fullmatch(v) for v in (key, version)):
             raise ValueError(f'未识别的资源标识：{location}')
@@ -318,8 +295,8 @@ def verify_artifact(db, identity, path, spec, *, local=False):
     return proof, False
 
 
-PROCESS_ERRORS = (OSError, ValueError, KeyError, IndexError, EOFError, NotImplementedError, TypeTreeError,
-                  UnityVersionFallbackError, struct.error, RuntimeError)
+PROCESS_ERRORS = (OSError, ValueError, KeyError, IndexError, EOFError, RuntimeError, TypeTreeError,
+                  UnityVersionFallbackError, struct.error)
 
 
 def preprocess(catalog_path, download_cache, compiler, state_root, shipped=(), *, local_artifacts=None,
@@ -499,7 +476,6 @@ def main():
         catalog = args.catalog
         resources = None
         if args.prepare_game:
-            from resource_catalog import prepare_catalog
             from resource_download import sync_resources
             resource_progress = staged_progress('resources')
             resource_progress(0, 0)

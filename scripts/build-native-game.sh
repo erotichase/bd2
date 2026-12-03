@@ -28,7 +28,8 @@ plugins=${NATIVE_PLUGINS_DIR:-"$tools_dir/plugins"}
 python=${PYTHON:-"$root/.build/native-python/bin/python"}
 vkd=${VKD3D_COMPILER:-"$tools_dir/bin/vkd3d-compiler"}
 cross=${SPIRV_CROSS:-"$tools_dir/bin/spirv-cross"}
-for item in "$player/Contents/MacOS/UnityPlayer" "$menu" "$profile/mscorlib.dll" \
+for item in "$player/Contents/MacOS/UnityPlayer" "$player/Contents/Frameworks/UnityPlayer.dylib" \
+        "$support/MonoBleedingEdge/etc" "$menu" "$profile/mscorlib.dll" \
         "$plugins/libfmod.dylib" "$plugins/libfmodstudio.dylib" "$plugins/FirebaseCppApp-13_2_0.bundle" \
         "$source_game/launcher.settings" "$data/globalgamemanagers" "$python" "$vkd" "$cross"; do
     if [[ ! -e "$item" ]]; then echo "缺少构建输入 $item" >&2; exit 1; fi
@@ -61,7 +62,7 @@ cp "$source_game/launcher.settings" "$contents/MacOS/"
 cp "$root/Resources/AppIcon.icns" "$contents/Resources/"
 cp "$root/native/Info.plist" "$contents/Info.plist"
 for dll in "$contents/Resources/Data/Managed/"*.dll; do
-    name=$(basename "$dll")
+    name=${dll##*/}
     if [[ -f "$profile/$name" ]]; then cp "$profile/$name" "$dll"
     elif [[ -f "$profile/Facades/$name" ]]; then cp "$profile/Facades/$name" "$dll"; fi
 done
@@ -70,9 +71,10 @@ for library in libfmod.dylib libfmodstudio.dylib; do
 done
 install_name_tool -change @rpath/libfmod.dylib @loader_path/libfmod.dylib "$contents/Plugins/libfmodstudio.dylib"
 lipo "$plugins/FirebaseCppApp-13_2_0.bundle" -thin arm64 -output "$contents/Plugins/libFirebaseCppApp-13_2_0.dylib"
-clang -O2 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -dynamiclib -install_name @rpath/libBD2Platform.dylib -framework AppKit -framework CoreGraphics \
+plugin_flags=(-O2 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -dynamiclib -framework AppKit)
+clang "${plugin_flags[@]}" -install_name @rpath/libBD2Platform.dylib -framework CoreGraphics \
     "$root/native/BD2Platform.m" "$root/native/BD2Presentation.m" -o "$contents/Plugins/libBD2Platform.dylib"
-clang -O2 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -dynamiclib -install_name @rpath/libBD2WebKit.dylib -framework AppKit -framework WebKit \
+clang "${plugin_flags[@]}" -install_name @rpath/libBD2WebKit.dylib -framework WebKit \
     "$root/native/BD2WebKit.m" -o "$contents/Plugins/libBD2WebKit.dylib"
 clang++ -O2 -std=c++17 -arch arm64 -mmacosx-version-min=13.0 -fobjc-arc -framework AppKit -framework Security -framework WebKit \
     "$root/native/BD2ResetLogin.mm" -o "$contents/MacOS/BD2ResetLogin"
@@ -89,16 +91,5 @@ for lib in "$contents/Plugins/"*.dylib; do codesign --force --sign - "$lib"; don
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 for bin in "$contents/MacOS/UnityPlayer" "$contents/Frameworks/UnityPlayer.dylib"; do lipo -verify_arch arm64 "$bin"; done
-# 同卷原子交换。构建或签名失败时，旧的可运行版本仍在原处。
-"$python" - "$app" "$release_dir/BD2Game.app" <<'PY'
-import ctypes, os, sys
-src, dst = sys.argv[1:]
-if os.path.exists(dst):
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renamex_np(os.fsencode(src), os.fsencode(dst), 2) != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err), dst)
-else:
-    os.rename(src, dst)
-print(dst)
-PY
+"$python" "$root/scripts/publish_directory.py" "$app" "$release_dir/BD2Game.app"
+printf '%s\n' "$release_dir/BD2Game.app"

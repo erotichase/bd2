@@ -12,9 +12,6 @@ python=${PYTHON:-"$root/.build/native-python/bin/python"}
 tools="$root/.build/native-tools/bin"
 vkd=${VKD3D_COMPILER:-"$tools/vkd3d-compiler"}
 cross=${SPIRV_CROSS:-"$tools/spirv-cross"}
-for binary in "$vkd" "$cross"; do
-    xcrun lipo "$binary" -verify_arch arm64
-done
 if ! "$python" -c 'import PyInstaller, UnityPy, google.protobuf' >/dev/null 2>&1; then
     echo "请在项目构建环境安装 UnityPy 与 PyInstaller：uv pip install --python .build/native-python/bin/python UnityPy==1.25.4 pyinstaller==6.20.0 protobuf==6.33.6" >&2
     exit 1
@@ -30,15 +27,14 @@ trap 'rm -rf "$work"' EXIT
 payload="$work/dist/preprocess-shaders"
 install -m 755 "$vkd" "$payload/vkd3d-compiler"
 install -m 755 "$cross" "$payload/spirv-cross"
-for name in preprocess-shaders vkd3d-compiler spirv-cross; do
-    xcrun lipo "$payload/$name" -verify_arch arm64
-    codesign --force --sign - --identifier "local.bd2.metalprep.$name" "$payload/$name"
-    codesign --verify --strict "$payload/$name"
+binaries=("$payload/preprocess-shaders" "$payload/vkd3d-compiler" "$payload/spirv-cross")
+for binary in "${binaries[@]}"; do
+    xcrun lipo "$binary" -verify_arch arm64
+    codesign --force --sign - --identifier "local.bd2.metalprep.${binary##*/}" "$binary"
+    codesign --verify --strict "$binary"
 done
 # Helpers 按嵌套代码签名。将 Python 的包元数据和共享库放入 Resources，由外层签名密封。
 ditto "$payload/_runtime" "$contents/Resources/MetalPrepRuntime"
 mkdir -p "$dest"
-for name in preprocess-shaders vkd3d-compiler spirv-cross; do
-    install -m 755 "$payload/$name" "$dest/$name"
-done
+install -m 755 "${binaries[@]}" "$dest/"
 ln -s ../../Resources/MetalPrepRuntime "$dest/_runtime"

@@ -6,11 +6,13 @@ var source = args[0];
 var destination = args[1];
 if (Path.GetFullPath(source) == Path.GetFullPath(destination))
     throw new ArgumentException("输入与目标程序集目录必须不同。");
-var resolver = new DefaultAssemblyResolver();
+using var resolver = new DefaultAssemblyResolver();
 resolver.AddSearchDirectory(source);
 resolver.AddSearchDirectory(destination);
-using var module = ModuleDefinition.ReadModule(Path.Combine(source, "Assembly-CSharp.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+ModuleDefinition ReadModule(string directory, string name) =>
+    ModuleDefinition.ReadModule(Path.Combine(directory, name), new ReaderParameters { AssemblyResolver = resolver });
+
+using var module = ReadModule(source, "Assembly-CSharp.dll");
 var manager = module.GetType("AppManager");
 var windowSetup = manager.Methods.Single(m => m.HasBody && m.Body.Instructions.Any(i =>
     i.Operand is MethodDefinition call && call.IsPInvokeImpl && call.PInvokeInfo.EntryPoint == "GetCurrentThreadId"));
@@ -74,16 +76,14 @@ if (readSize.Previous.Operand is not MethodReference awaitResult || awaitResult.
     !geometryCalls.SequenceEqual(new[] { "get_width", "get_height", "get_fullScreenMode", "get_CurrentPCResolutionValue", "GetPCRatio" }))
     throw new InvalidDataException("当前版本的窗口比例计算未识别。");
 foreach (var instruction in geometry) pollIL.Remove(instruction);
-using var bridge = ModuleDefinition.ReadModule(Path.Combine(destination, "BD2MacOS.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+using var bridge = ReadModule(destination, "BD2MacOS.dll");
 FrameBindings.Apply(module, bridge);
-WriteModule(module, destination);
+WriteModule(module);
 Console.WriteLine("已接入 macOS 窗口和尺寸处理。");
 
 // 这份发行包没有 Vuplex 的 Mac 浏览器插件，也没有单独的设置资源。
 // 使用 SDK 提供的 macOS Chromium 开关，让它按原有平台注册逻辑选择后端。
-using var web = ModuleDefinition.ReadModule(Path.Combine(source, "Vuplex.WebView.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+using var web = ReadModule(source, "Vuplex.WebView.dll");
 var settings = web.GetType("Vuplex.WebView.Internal.StandaloneRuntimeSettings");
 var field = settings.Fields.Single(f => f.Name == "MacChromiumPluginDisabled");
 var constructor = settings.Methods.Single(m => m.IsConstructor && !m.IsStatic);
@@ -116,11 +116,10 @@ var webkit = new ModuleReference("BD2WebKit");
 web.ModuleReferences.Add(webkit);
 foreach (var f in web.GetType("Vuplex.WebView.Internal.DefaultNativeWebViewPlugin").Methods.Where(m => m.IsPInvokeImpl))
     f.PInvokeInfo = new PInvokeInfo(PInvokeAttributes.CallConvCdecl, f.PInvokeInfo.EntryPoint, webkit);
-WriteModule(web, destination);
+WriteModule(web);
 Console.WriteLine("游戏的屏幕网页已接入 macOS WebKit。");
 
-using var neoWeb = ModuleDefinition.ReadModule(Path.Combine(source, "Neo.Unity.WebView.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+using var neoWeb = ReadModule(source, "Neo.Unity.WebView.dll");
 var neoView = neoWeb.GetType("Neo.Unity.WebView.VuplexWebViewImpl");
 var neoEvents = neoView.Methods.Single(m => m.Name == "RegisterEvents");
 var neoIL = neoEvents.Body.GetILProcessor();
@@ -141,21 +140,19 @@ foreach (var handler in neoView.Methods.Where(m => m.Name is "OnInternalUrlChang
                  f.Parameters[0].ParameterType.FullName == "System.String").ToArray())
         log.InsertBefore(call, log.Create(OpCodes.Call, redact));
 }
-WriteModule(neoWeb, destination);
+WriteModule(neoWeb);
 
 var bundles = bridge.GetType("BD2LocalBundles");
-using var catalog = ModuleDefinition.ReadModule(Path.Combine(source, "Unity.Addressables.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+using var catalog = ReadModule(source, "Unity.Addressables.dll");
 ResourceBindings.BindCatalog(catalog, bundles);
-WriteModule(catalog, destination);
-using var resources = ModuleDefinition.ReadModule(Path.Combine(source, "Unity.ResourceManager.dll"),
-    new ReaderParameters { AssemblyResolver = resolver });
+WriteModule(catalog);
+using var resources = ReadModule(source, "Unity.ResourceManager.dll");
 ResourceBindings.BindReader(resources, bundles);
-WriteModule(resources, destination);
+WriteModule(resources);
 Console.WriteLine("已接入本地资源路径和 Metal 资源读取。");
 
-static void WriteModule(ModuleDefinition assembly, string directory) {
-    var target = Path.Combine(directory, assembly.Name);
+void WriteModule(ModuleDefinition assembly) {
+    var target = Path.Combine(destination, assembly.Name);
     var temp = target + ".partial";
     assembly.Write(temp);
     File.Move(temp, target, true);

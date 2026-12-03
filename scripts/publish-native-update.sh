@@ -26,8 +26,12 @@ import tempfile
 import time
 
 root = Path(sys.argv[1])
-sys.path.insert(0, str(root / "native"))
-from prepare_data import BundleChecksum, EndianBinaryReader, LOCAL, ROW, UnityPy
+sys.path[:0] = [str(root / "native"), str(root / "scripts")]
+import UnityPy
+from UnityPy.streams import EndianBinaryReader
+from preprocess_shaders import BundleChecksum
+from publish_directory import publish_directory
+from resource_catalog import LOCAL, ROW, bundle_options
 
 library = Path.home() / "Library"
 updates = Path(os.environ.get("BD2_MAC_UPDATES_DIR", library / "Application Support/BD2Starter/MacUpdates")).resolve()
@@ -119,11 +123,7 @@ def has_update_fixture(catalog_file, cache, local, cached):
     for row in struct.unpack_from(f"<{count}i", buckets, offset):
         location, _, _, _, start, _, _ = ROW.unpack_from(entries, 4 + row * ROW.size)
         name = ids[location].replace("\\", "/")
-        at = start + 1
-        for _ in range(2):
-            at += 1 + options[at]
-        length, = struct.unpack_from("<I", options, at)
-        item = json.loads(options[at + 4:at + 4 + length].decode("utf-16-le"))
+        item, _ = bundle_options(options, start)
         key, version = item["m_BundleName"], item["m_Hash"]
         if name.startswith(LOCAL + "/"):
             versions = local.get(name.removeprefix(LOCAL + "/"))
@@ -231,14 +231,7 @@ def publish():
             if release_info(app) != release:
                 raise ValueError("验证期间候选内容发生变化，请重新发布")
             (stage / "release.json").write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            if current.exists():
-                # 与构建脚本相同，RENAME_SWAP 在一次系统调用中交换整个目录。
-                libc = ctypes.CDLL(None, use_errno=True)
-                if libc.renamex_np(os.fsencode(stage), os.fsencode(current), 2) != 0:
-                    error = ctypes.get_errno()
-                    raise OSError(error, os.strerror(error), str(current))
-            else:
-                stage.rename(current)
+            publish_directory(stage, current)
             print(f"已发布到 {current}，PC 构建 {release['pcBuild']}，游戏 {release['gameVersion']}，移植修订 {release['portRevision']}，CDHash {release['cdHash']}。")
     finally:
         os.close(lock)

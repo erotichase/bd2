@@ -47,22 +47,14 @@ mkdir "$work/home" "$work/tmp"
 cp -cR "$source_app" "$app" || ditto "$source_app" "$app"
 cp "$catalog" "$work/catalog_alpha.json"
 
-version=$(dotnet --version)
-sdk=$(dotnet --list-sdks | awk -v v="$version" '$1 == v {sub(/^.*\[/, ""); sub(/\]$/, ""); print}')
-references=()
-dlls=(mscorlib System System.Core netstandard UnityEngine.CoreModule UnityEngine.AssetBundleModule
-      UnityEngine.JSONSerializeModule Unity.ResourceManager Unity.Addressables)
+dlls=(UnityEngine.AssetBundleModule UnityEngine.JSONSerializeModule Unity.ResourceManager Unity.Addressables)
 if [[ $probe == EffectMaterialProbe ]]; then
     dlls+=(UnityEngine.ImageConversionModule UnityEngine.ParticleSystemModule)
 fi
-for dll in "${dlls[@]}"; do
-    references+=("-reference:$managed/$dll.dll")
-done
-dotnet "$sdk/$version/Roslyn/bincore/csc.dll" -nologo -noconfig -nostdlib+ -target:library \
-    -optimize+ -deterministic+ "${references[@]}" "-out:$managed/$probe.dll" \
-    "$root/Tests/NativePort/$probe.cs"
-"$python" - "$app" "$probe" "$metal_cache" <<'PY'
-import json, plistlib, shutil, sys
+"$root/scripts/compile-managed.sh" "$managed" "$managed/$probe.dll" "${dlls[@]}" -- "$root/Tests/NativePort/$probe.cs"
+"$python" "$root/native/assembly_manifest.py" "$data" "$probe" Run --only-hook
+"$python" - "$app" "$metal_cache" <<'PY'
+import plistlib, shutil, sys
 from pathlib import Path
 import UnityPy
 
@@ -80,19 +72,11 @@ tree["preloadedAssets"] = []
 player.save_typetree(tree)
 (data / "globalgamemanagers").write_bytes(settings.file.save())
 
-dll = sys.argv[2]
-manifest = data / "ScriptingAssemblies.json"
-entries = json.loads(manifest.read_bytes())
-entries["types"].append(entries["types"][entries["names"].index("Assembly-CSharp.dll")])
-entries["names"].append(dll + ".dll")
-manifest.write_text(json.dumps(entries), encoding="utf-8")
-hook = dict(assemblyName=dll, nameSpace="", className=dll, methodName="Run", loadTypes=0, isUnityClass=False)
-(data / "RuntimeInitializeOnLoads.json").write_text(json.dumps({"root": [hook]}), encoding="utf-8")
 info = contents / "Info.plist"
 plist = plistlib.loads(info.read_bytes())
 plist["CFBundleIdentifier"] = "local.bd2.offline-update-probe"
 info.write_bytes(plistlib.dumps(plist))
-if sys.argv[3] == "1":
+if sys.argv[2] == "1":
     # 将真正的 Metal 包转移到隔离主目录，检验运行时叠加索引而非应用内的副本。
     bundled = data / "StreamingAssets/bd2-metal"
     work = contents.parents[1]

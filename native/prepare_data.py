@@ -8,10 +8,10 @@ from pathlib import Path
 
 import UnityPy
 from UnityPy.streams import EndianBinaryReader
+from assembly_manifest import register_assembly
 from metal_shaders import Compiler, metal_envelope
-from preprocess_shaders import BundleChecksum, LOCAL, ROW, exclusive, json_bytes, link_or_copy, preprocess, tsv
-
-UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.62f2"
+from preprocess_shaders import BundleChecksum, exclusive, json_bytes, link_or_copy, preprocess, tsv
+from resource_catalog import LOCAL, ROW, bundle_options
 
 
 def configure_player(source, destination):
@@ -53,16 +53,10 @@ def local_catalog(source, destination):
         if start in changed:
             struct.pack_into("<i", rows, offset + 16, changed[start])
             continue
-        if before.stat().st_size == after.stat().st_size and before.read_bytes() == after.read_bytes():
-            continue
-        if extra[start] != 7:
-            raise ValueError(f"未识别资源元数据：{name}")
-        at = start + 1
-        for _ in range(2):
-            at += 1 + extra[at]
-        size, = struct.unpack_from("<I", extra, at)
-        options = json.loads(extra[at + 4:at + 4 + size].decode("utf-16-le"))
         raw = after.read_bytes()
+        if before.stat().st_size == len(raw) and before.read_bytes() == raw:
+            continue
+        options, length_offset = bundle_options(extra, start)
         if options["m_Crc"] and BundleChecksum(EndianBinaryReader(before.read_bytes()), None).crc != options["m_Crc"]:
             raise ValueError(f"原始 CRC 校验失败：{name}")
         source_hash = options["m_Hash"]
@@ -73,10 +67,10 @@ def local_catalog(source, destination):
         # 位置表保存绝对偏移。追加改动条目，所有远程资源的序列化记录仍逐字节复用。
         changed[start] = len(extra) + len(appended)
         struct.pack_into("<i", rows, offset + 16, changed[start])
-        appended.extend(extra[start:at] + struct.pack("<I", len(payload)) + payload)
+        appended.extend(extra[start:length_offset] + struct.pack("<I", len(payload)) + payload)
     catalog["m_EntryDataString"] = base64.b64encode(rows).decode()
     catalog["m_ExtraDataString"] = base64.b64encode(extra + appended).decode()
-    (dst / "catalog.json").write_text(json.dumps(catalog, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    (dst / "catalog.json").write_bytes(json_bytes(catalog))
     print(f"已为 {len(changed)} 个本地资源包更新大小、CRC32 和缓存标识。")
     return installed
 
@@ -107,9 +101,4 @@ if __name__ == "__main__":
             link_or_copy(objects / name, output / name)
         (output / 'bundles.tsv').write_bytes(tsv(records + converted))
         (output / 'report.json').write_bytes(json_bytes(report))
-    manifest = "ScriptingAssemblies.json"
-    assemblies = json.loads((args.source / manifest).read_text(encoding="utf-8-sig"))
-    game_type = assemblies["types"][assemblies["names"].index("Assembly-CSharp.dll")]
-    assemblies["names"].append("BD2MacOS.dll")
-    assemblies["types"].append(game_type)
-    (args.destination / manifest).write_text(json.dumps(assemblies, separators=(",", ":")), encoding="utf-8")
+    register_assembly(args.source, args.destination, 'BD2MacOS.dll')

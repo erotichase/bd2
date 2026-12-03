@@ -1,4 +1,4 @@
-"""为当前独立 PC 渠道选择官方资源目录，并复用已验证的目录与校验清单。"""
+"""读取 Addressables 资源目录，为独立 PC 渠道选择并校验当前版本的清单。"""
 import base64
 import hashlib
 import json
@@ -7,12 +7,40 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import struct
 import tempfile
 from urllib.request import Request, urlopen
 
 MAINTENANCE = 'https://mt.bd2.pmang.cloud/MaintenanceInfo'
 CDN = 'https://cdn.bd2.pmang.cloud/ServerData/StandaloneWindows64/'
 FILES = {'catalog_alpha.json': 'catalog_alpha.json', 'file.json': 'catalog_alpha_file_hash.json'}
+LOCAL = '{UnityEngine.AddressableAssets.Addressables.RuntimePath}'
+ROW = struct.Struct('<7i')
+HEX = re.compile(r'[a-f0-9]{32}')
+
+
+def bundle_locations(catalog, *, validate_base64=False):
+    ids = catalog['m_InternalIds']
+    extra = base64.b64decode(catalog['m_ExtraDataString'], validate=validate_base64)
+    rows = base64.b64decode(catalog['m_EntryDataString'], validate=validate_base64)
+    if len(rows) < 4 or len(rows) != 4 + ROW.size * struct.unpack_from('<I', rows)[0]:
+        raise ValueError('资源目录记录数与内容不符')
+    for idx, _, _, _, start, _, _ in ROW.iter_unpack(memoryview(rows)[4:]):
+        location = ids[idx]
+        if start >= 0 and location.endswith('.bundle'):
+            yield location, extra, start
+
+
+def bundle_options(extra, start):
+    """读取资源选项，并返回长度字段的偏移，供打包时保留原始类型头。"""
+    if extra[start] != 7:
+        raise ValueError('无法识别 Addressables 资源元数据类型')
+    offset = start + 1
+    for _ in range(2):
+        offset += 1 + extra[offset]
+    length, = struct.unpack_from('<I', extra, offset)
+    options = json.loads(extra[offset + 4:offset + 4 + length].decode('utf-16-le'))
+    return options, offset
 
 
 def market_info(game_version):

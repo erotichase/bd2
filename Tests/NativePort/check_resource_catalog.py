@@ -5,6 +5,7 @@ import io
 import json
 import plistlib
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,15 @@ class CatalogTests(unittest.TestCase):
                     api.resource_version(installed, 'HD')
         with patch.object(api, 'urlopen', return_value=io.BytesIO(payload)):
             self.assertEqual(api.resource_version('2.40.16', 'HD'), '20261202213817')
+
+    def test_bundle_options_preserve_type_header(self):
+        header = b'\x07\x03dll\x04type'
+        payload = '{"m_Crc":42}'.encode('utf-16-le')
+        start = 3
+        extra = bytes(start) + header + struct.pack('<I', len(payload)) + payload + b'next'
+        options, length_offset = api.bundle_options(extra, start)
+        self.assertEqual(options, {'m_Crc': 42})
+        self.assertEqual(extra[start:length_offset], header)
 
     def test_incremental(self):
         payloads = {'catalog_alpha.hash': b'0' * 32,
