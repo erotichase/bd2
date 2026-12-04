@@ -26,7 +26,7 @@ final class CatalogTests {
             case "launcher_g.json": value = starter
             case "10000002.json": value = child
             case "game.json": value = modify(parent)
-            default: throw StarterError("意外的请求地址")
+            default: throw LauncherError("意外的请求地址")
             }
             return try JSONSerialization.data(withJSONObject: value)
         }
@@ -46,15 +46,15 @@ final class CatalogTests {
             do {
                 _ = try await release { $0.merging(override) { _, new in new } }
                 throw CheckFailure("接受了无效清单")
-            } catch is StarterError {}
+            } catch is LauncherError {}
         }
     }
 
     func testRegisteredLink() throws {
-        try require(StarterLink.accepts(URL(string: "browndust2:games/10000002?usn=0")!))
+        try require(LauncherLink.accepts(URL(string: "browndust2:games/10000002?usn=0")!))
         for invalid in ["browndust2:uninstall/", "browndust2:games/10000001?usn=0",
                         "browndust2:games/10000002?usn=0&exec=x", "https://example.org/games/10000002"] {
-            try require(!StarterLink.accepts(URL(string: invalid)!))
+            try require(!LauncherLink.accepts(URL(string: invalid)!))
         }
     }
 
@@ -78,10 +78,10 @@ final class CatalogTests {
         do {
             try await library.install(next) {
                 try extract($0)
-                throw StarterError("模拟下载中断")
+                throw LauncherError("模拟下载中断")
             }
             throw CheckFailure("安装应该失败")
-        } catch is StarterError {}
+        } catch is LauncherError {}
         try require(library.installed?.version == item.version)
         try require(!FileManager.default.fileExists(atPath: abandoned.path))
         try require(FileManager.default.fileExists(atPath: unrelated.path))

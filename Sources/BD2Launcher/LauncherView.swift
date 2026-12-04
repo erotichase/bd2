@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-struct StarterView: View {
-    @ObservedObject var model: StarterModel
+struct LauncherView: View {
+    @ObservedObject var model: LauncherModel
 
     private var installedVersion: String {
         guard let game = model.game else { return "Mac 版未安装" }
@@ -10,7 +10,6 @@ struct StarterView: View {
     }
 
     private var statusText: String? {
-        if !model.supportsGame { return "Mac 游戏需要 Apple 芯片。" }
         if model.checking || model.workingOnGame || model.catalogError != nil { return nil }
         if model.status == .waiting, let build = model.officialBuild {
             let latest = model.officialVersion.map { "\($0)（PC 构建 \(build)）" } ?? "PC 构建 \(build)"
@@ -87,7 +86,7 @@ struct StarterView: View {
                 Spacer()
                 Button(model.primaryAction.rawValue, action: model.performPrimaryAction)
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                    .disabled(model.workingOnGame || model.primaryAction == .checking || !model.supportsGame)
+                    .disabled(model.workingOnGame || model.primaryAction == .checking)
             }
         }
         .padding(24).frame(minWidth: 510, idealWidth: 550, maxWidth: .infinity)

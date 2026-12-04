@@ -135,7 +135,7 @@ enum NativeGameTests {
         do {
             _ = try await release.store.install(release.package, at: marker.appendingPathComponent("BD2Game.app")) { _ in false }
             throw CheckFailure("父路径为普通文件时不能安装")
-        } catch is StarterError {}
+        } catch is LauncherError {}
     }
 
     private static func missingOrMalformedManifest(in root: URL, release: Fixture) async throws {

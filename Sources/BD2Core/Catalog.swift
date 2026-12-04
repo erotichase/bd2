@@ -1,6 +1,6 @@
 import Foundation
 
-public struct StarterError: LocalizedError {
+public struct LauncherError: LocalizedError {
     public let errorDescription: String?
     public init(_ text: String) { errorDescription = text }
 }
@@ -14,7 +14,7 @@ public struct GameRelease {
     public let settings: Data
 }
 
-public enum StarterLink {
+public enum LauncherLink {
     // 安装程序注册的是没有双斜杠的 URL。入参只用于识别渠道。
     public static func accepts(_ url: URL) -> Bool {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -33,7 +33,7 @@ public enum GameCatalog {
               parts.scheme == "https", parts.host?.lowercased() == endpoint.host,
               parts.user == nil, parts.password == nil, parts.port == nil,
               parts.path.hasPrefix("/browndust2starter/"), parts.fragment == nil else {
-            throw StarterError("官方清单中的资源地址无效。")
+            throw LauncherError("官方清单中的资源地址无效。")
         }
         return url
     }
@@ -45,7 +45,7 @@ public enum GameCatalog {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let final = http.url, (try? officialURL(final.absoluteString)) != nil else {
-                throw StarterError("官方服务器未返回版本清单，请稍后重试。")
+                throw LauncherError("官方服务器未返回版本清单，请稍后重试。")
             }
             return data
         }
@@ -56,7 +56,7 @@ public enum GameCatalog {
             let data = try await read(url)
             guard data.count <= 2 * 1024 * 1024,
                   let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw StarterError("无法读取官方版本清单。")
+                throw LauncherError("无法读取官方版本清单。")
             }
             return value
         }
@@ -64,7 +64,7 @@ public enum GameCatalog {
         guard starter["version"] is String,
               let channels = starter["game_config_urls"] as? [String: String],
               let channelURL = channels["10000002"] else {
-            throw StarterError("启动器清单未提供独立 PC 渠道。")
+            throw LauncherError("启动器清单未提供独立 PC 渠道。")
         }
 
         var url = try officialURL(channelURL)
@@ -72,7 +72,7 @@ public enum GameCatalog {
         var game: [String: Any] = [:]
         while true {
             guard seen.count < 8, seen.insert(url).inserted else {
-                throw StarterError("游戏清单的继承关系无效。")
+                throw LauncherError("游戏清单的继承关系无效。")
             }
             let layer = try await object(url)
             game.merge(layer) { child, _ in child }
@@ -92,7 +92,7 @@ public enum GameCatalog {
               let crc = UInt32(checksum, radix: 16),
               let exe = game["exe_file"] as? String, validExecutable(exe),
               let settings = game["settings"] as? [String: Any] else {
-            throw StarterError("游戏清单缺少有效的版本、文件信息或渠道设置。")
+            throw LauncherError("游戏清单缺少有效的版本、文件信息或渠道设置。")
         }
         let packageURL = try officialURL(base).appendingPathComponent(String(name.dropFirst()))
         return try GameRelease(version: version, packageURL: packageURL, tiedSize: tiedSize, tiedCRC32: crc,

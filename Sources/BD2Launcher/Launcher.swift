@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-enum BD2StarterApp {
+enum Launcher {
     @MainActor static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -14,24 +14,24 @@ enum BD2StarterApp {
 
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let model = StarterModel()
+    let model = LauncherModel()
     var window: NSWindow?
     private var pendingURL: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
         let application = NSMenu()
-        application.addItem(withTitle: "关于棕色尘埃2 启动器", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        application.addItem(withTitle: "关于 BD2 Launcher", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         application.addItem(.separator())
-        application.addItem(withTitle: "退出棕色尘埃2 启动器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let appItem = menu.addItem(withTitle: "棕色尘埃2 启动器", action: nil, keyEquivalent: "")
+        application.addItem(withTitle: "退出 BD2 Launcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = menu.addItem(withTitle: "BD2 Launcher", action: nil, keyEquivalent: "")
         appItem.submenu = application
         NSApp.mainMenu = menu
 
-        let view = NSHostingView(rootView: StarterView(model: model))
+        let view = NSHostingView(rootView: LauncherView(model: model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 164),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "棕色尘埃2 启动器"
+        window.title = "BD2 Launcher"
         window.contentView = view
         window.isReleasedWhenClosed = false
         window.delegate = self

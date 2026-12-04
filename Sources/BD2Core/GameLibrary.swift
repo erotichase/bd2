@@ -45,9 +45,9 @@ public struct GameLibrary {
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         // 同一个游戏库可由多个启动器进程访问，发布目录前持有进程级锁。
         let lockFD = open(root.appendingPathComponent(".install.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard lockFD >= 0 else { throw StarterError("游戏目录不可写。") }
+        guard lockFD >= 0 else { throw LauncherError("游戏目录不可写。") }
         defer { close(lockFD) }
-        guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else { throw StarterError("另一个启动器正在安装游戏。") }
+        guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else { throw LauncherError("另一个启动器正在安装游戏。") }
         // 进程被强制结束时 defer 无法回收暂存目录。拿到库锁后只回收带本程序 UUID 名称的目录。
         for item in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
             let name = item.lastPathComponent
@@ -57,7 +57,7 @@ public struct GameLibrary {
             if attrs.isDirectory == true, attrs.isSymbolicLink != true { try files.removeItem(at: item) }
         }
         if files.fileExists(atPath: game.path), installed == nil {
-            throw StarterError("安装位置已有无法识别的 Game 目录。请在访达中移开该目录后再试。")
+            throw LauncherError("安装位置已有无法识别的 Game 目录。请在访达中移开该目录后再试。")
         }
         let stage = root.appendingPathComponent(".install-\(UUID().uuidString)", isDirectory: true)
         defer { try? files.removeItem(at: stage) }
@@ -70,7 +70,7 @@ public struct GameLibrary {
         if files.fileExists(atPath: game.path) {
             // 同卷目录原子交换。stage 此后指向旧版，由 defer 回收。
             guard renamex_np(stage.path, game.path, UInt32(RENAME_SWAP)) == 0 else {
-                throw StarterError("无法切换到新版本。\(String(cString: strerror(errno)))")
+                throw LauncherError("无法切换到新版本。\(String(cString: strerror(errno)))")
             }
         } else {
             try files.moveItem(at: stage, to: game)

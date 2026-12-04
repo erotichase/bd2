@@ -40,7 +40,7 @@ struct GamePreparationProgress {
 }
 
 @MainActor
-final class StarterModel: ObservableObject {
+final class LauncherModel: ObservableObject {
     @AppStorage("showFPS") var showFPS = false
     @Published private(set) var game: NativeGame?
     @Published private(set) var nativeRelease: NativeRelease?
@@ -64,12 +64,6 @@ final class StarterModel: ObservableObject {
     private let defaults = UserDefaults.standard
     private let updates = GameLibrary().root.appendingPathComponent("MacUpdates", isDirectory: true)
     private var gameURL: URL
-
-    let supportsGame: Bool = {
-        var supported: Int32 = 0
-        var size = MemoryLayout.size(ofValue: supported)
-        return sysctlbyname("hw.optional.arm64", &supported, &size, nil, 0) == 0 && supported != 0
-    }()
 
     init() {
         gameURL = UserDefaults.standard.url(forKey: "nativeGameLocation") ??
@@ -129,7 +123,7 @@ final class StarterModel: ObservableObject {
     var resetBlocker: String? {
         if workingOnGame || checking { return "请等待当前操作完成。" }
         if gameProfileInUse { return "请先退出游戏，再重置缓存。" }
-        guard let game, supportsGame else { return "请先安装并选择 Mac 游戏。" }
+        guard let game else { return "请先安装并选择 Mac 游戏。" }
         return game.supportsLoginReset ? nil : "请先更新游戏，再重置缓存。"
     }
 
@@ -138,9 +132,9 @@ final class StarterModel: ObservableObject {
         let root = GameLibrary().root
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let fd = open(root.appendingPathComponent(".game-operation.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw StarterError("无法锁定游戏资料目录。") }
+        guard fd >= 0 else { throw LauncherError("无法锁定游戏资料目录。") }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw StarterError("另一个启动器正在操作游戏，请稍后重试。") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw LauncherError("另一个启动器正在操作游戏，请稍后重试。") }
         return handle
     }
 
@@ -159,7 +153,7 @@ final class StarterModel: ObservableObject {
                 let lock = try lockGameOperation()
                 defer { try? lock.close() }
                 updateRunning()
-                guard !gameProfileInUse else { throw StarterError("请先退出游戏，再重置缓存。") }
+                guard !gameProfileInUse else { throw LauncherError("请先退出游戏，再重置缓存。") }
                 try await Task.detached(priority: .userInitiated) { try game.resetLogin() }.value
             } catch { failure = error.localizedDescription }
             operation = nil
@@ -170,7 +164,7 @@ final class StarterModel: ObservableObject {
         }
     }
 
-    private var versionToCheck: String? { supportsGame ? (game?.version ?? nativeRelease?.game.version) : nil }
+    private var versionToCheck: String? { game?.version ?? nativeRelease?.game.version }
 
     func refresh(launchIfReady: Bool = false) {
         guard !workingOnGame else { return }
@@ -222,12 +216,12 @@ final class StarterModel: ObservableObject {
         let status = await waitForExit(process)
         let version = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard status == 0, NativeGame.validVersion(version) else { throw StarterError("无法从官方服务读取客户端版本，请重试。") }
+        guard status == 0, NativeGame.validVersion(version) else { throw LauncherError("无法从官方服务读取客户端版本，请重试。") }
         return version
     }
 
     func openLink(_ url: URL) {
-        guard StarterLink.accepts(url) else {
+        guard LauncherLink.accepts(url) else {
             nativeError = "此链接不适用于独立 PC 渠道。"
             return
         }
@@ -247,7 +241,7 @@ final class StarterModel: ObservableObject {
     }
 
     private func runGameAction(_ action: LauncherAction) {
-        guard !workingOnGame, supportsGame else { return }
+        guard !workingOnGame else { return }
         let requestedUpdate = action == .update || action == .install
         let displayed = nativeRelease?.game
         refreshLocal()
@@ -318,7 +312,7 @@ final class StarterModel: ObservableObject {
         let output = support.appendingPathComponent("BD2Starter/MetalCache").appendingPathComponent(game.pcBuild)
         try files.createDirectory(at: output, withIntermediateDirectories: true)
         let runLog = output.appendingPathComponent("prepare-\(UUID().uuidString).log")
-        guard files.createFile(atPath: runLog.path, contents: nil) else { throw StarterError("无法写入游戏准备日志。") }
+        guard files.createFile(atPath: runLog.path, contents: nil) else { throw LauncherError("无法写入游戏准备日志。") }
         let log = try FileHandle(forWritingTo: runLog)
         let process = Process()
         process.executableURL = Self.preparationTool
@@ -353,7 +347,7 @@ final class StarterModel: ObservableObject {
         }
         let status = await exitStatus
         try Task.checkCancellation()
-        guard status == 0 else { throw StarterError("游戏准备失败，请重试。日志位于 " + runLog.path) }
+        guard status == 0 else { throw LauncherError("游戏准备失败，请重试。日志位于 " + runLog.path) }
         try? files.removeItem(at: runLog)
     }
 
@@ -395,7 +389,7 @@ final class StarterModel: ObservableObject {
     private func useGameLocation(_ url: URL) throws {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         if path.hasPrefix(updates.resolvingSymlinksInPath().standardizedFileURL.path + "/") {
-            throw StarterError("这是 Mac 更新的发布目录。请选择已安装的游戏或其他安装位置。")
+            throw LauncherError("这是 Mac 更新的发布目录。请选择已安装的游戏或其他安装位置。")
         }
         if FileManager.default.fileExists(atPath: url.path) { _ = try NativeGame.read(at: url) }
         gameURL = url

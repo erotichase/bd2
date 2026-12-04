@@ -22,12 +22,12 @@ Path(manifest).write_text(json.dumps(dict(pcBuild=info["CFBundleVersion"],
 PY
 cp "$current/release.json" "$work/原清单"
 inode=$(stat -f %i "$current")
-"$root/scripts/publish-native-update.sh" "$work/候选.app" >"$work/结果" 2>&1
+"$root/scripts/bd2.py" publish "$work/候选.app" >"$work/结果" 2>&1
 grep -Fq "此原生构建已发布" "$work/结果"
 [[ $(stat -f %i "$current") == "$inode" ]]
 plutil -replace CFBundleDisplayName -string "同版本不同内容" "$work/候选.app/Contents/Info.plist"
 refuse() {
-    if "$root/scripts/publish-native-update.sh" "$work/候选.app" >"$work/结果" 2>&1; then
+    if "$root/scripts/bd2.py" publish "$work/候选.app" >"$work/结果" 2>&1; then
         echo "发布命令接受了无效候选" >&2
         exit 1
     fi
