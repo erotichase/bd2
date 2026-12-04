@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlsplit
 
-from resource_catalog import CDN, HEX, LOCAL, bundle_locations, bundle_options
+from resource_catalog import CDN, HEX
 
 REMOTE = '{BDNetwork.CdnInfo.Info}/StandaloneWindows64/{BDNetwork.CdnInfo.Resolution}/{BDNetwork.CdnInfo.Version}/'
 ORIGINS = {'cdn.bd2.pmang.cloud', 'bd2-cdn.akamaized.net'}
@@ -50,8 +50,7 @@ def origin(catalog):
 
 
 def resources(catalog):
-    entries = json.loads(catalog.read_bytes())
-    manifest = json.loads(catalog.with_name('file.json').read_bytes())
+    manifest = json.loads(catalog.path.with_name('file.json').read_bytes())
     files = {}
     for entry in manifest['bundles']:
         if entry['bundleType'] == 'Remote':
@@ -63,30 +62,24 @@ def resources(catalog):
             if files.setdefault(pair, value) != value:
                 raise ValueError('官方文件清单包含冲突条目')
 
-    result = {}
-    for location, extra, start in bundle_locations(entries, validate_base64=True):
-        location = location.replace('\\', '/')
-        if location.startswith(LOCAL):
-            continue
+    result = []
+    for (key, version), bundle in catalog.remote.items():
+        location, size = bundle.location, bundle.size
         if not location.startswith(REMOTE):
             raise ValueError('资源目录含有无法解析的分发地址')
         relative = location[len(REMOTE):]
         if (any(not char.isprintable() or char in '?#:%' for char in relative)
                 or any(s in ('', '.', '..') for s in relative.split('/'))):
             raise ValueError('官方资源相对路径无效')
-        options, _ = bundle_options(extra, start)
-        key, version, size = options['m_BundleName'], options['m_Hash'], options['m_BundleSize']
-        if not HEX.fullmatch(key) or not HEX.fullmatch(version) or size <= 0:
-            raise ValueError('资源缓存标识或大小无效')
+        if size is None or size <= 0:
+            raise ValueError('资源缓存大小无效')
         digest, file_size = files.get((key, version), ('', size))
         if file_size != size:
             raise ValueError(f'资源目录与文件清单的大小不一致：{relative}')
-        item = Resource(key, version, relative, size, digest)
-        if result.setdefault((key, version), item) != item:
-            raise ValueError(f'同一版本有互相冲突的下载条目：{relative}')
+        result.append(Resource(key, version, relative, size, digest))
     if not result:
         raise ValueError('官方目录未提供可下载的远端资源')
-    return list(result.values())
+    return result
 
 
 def stamp(st):
@@ -171,10 +164,10 @@ def sync_one(item, base, cache, previous):
     return 'downloaded', stamp(data.stat()), digest
 
 
-def sync_resources(catalog_path, download_cache, state_root, progress):
+def sync_resources(catalog, download_cache, state_root, progress):
     """先核对官方目录，再补齐缓存。progress 只在调用线程上接收已完成数与总数。"""
-    catalog, cache, state = map(Path, (catalog_path, download_cache, state_root))
-    items, base = resources(catalog), origin(catalog)
+    cache, state = Path(download_cache), Path(state_root)
+    items, base = resources(catalog), origin(catalog.path)
     state.mkdir(parents=True, exist_ok=True)
     result = dict(total=len(items), downloaded=0, verified=0, reused=0, downloaded_bytes=0)
     progress(0, len(items))

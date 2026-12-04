@@ -13,11 +13,29 @@ from urllib.request import Request
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native'))
+from preprocess_shaders import shipped_index
 import resource_catalog as api
 from maintenance_pb2 import MaintenanceReply
 
 
 class CatalogTests(unittest.TestCase):
+    def test_required_metal_index_must_include_builtin_shader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            index = data / 'StreamingAssets/bd2-metal/bundles.tsv'
+            index.parent.mkdir(parents=True)
+            with self.assertRaises(FileNotFoundError):
+                shipped_index(data, required=True)
+            digest = '1' * 32
+            other = f'local\tother.bundle\t{digest}\t{digest}\t42\t100\n'
+            index.write_text(other)
+            with self.assertRaisesRegex(ValueError, '内置着色器'):
+                shipped_index(data, required=True)
+            builtin = 'game_unitybuiltinshaders.bundle'
+            index.write_text(other + f'local\t{builtin}\t{digest}\t{digest}\t42\t100\n')
+            _, local = shipped_index(data, required=True)
+            self.assertIn(builtin, local)
+
     def test_old_client_stops_before_using_new_resource_catalog(self):
         reply = MaintenanceReply()
         reply.market_info.version = '2.40.16'

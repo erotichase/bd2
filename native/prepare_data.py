@@ -11,7 +11,7 @@ from UnityPy.streams import EndianBinaryReader
 from assembly_manifest import register_assembly
 from metal_shaders import Compiler, metal_envelope
 from preprocess_shaders import BundleChecksum, exclusive, json_bytes, link_or_copy, preprocess, tsv
-from resource_catalog import LOCAL, ROW, bundle_options
+from resource_catalog import LOCAL, ROW, bundle_options, read_bundle_catalog
 
 
 def configure_player(source, destination):
@@ -95,7 +95,7 @@ if __name__ == "__main__":
     compiler = Compiler(metal_envelope(args.source / "Resources/unity default resources"), args.vkd, args.cross, args.shader_cache)
     cache = args.shader_cache / 'full-version'
     with exclusive(cache):
-        converted, report, objects = preprocess(catalog, args.download_cache, compiler, cache)
+        converted, report, objects = preprocess(read_bundle_catalog(catalog), args.download_cache, compiler, cache)
         for _, key, version, *_ in converted:
             name = f'{key}-{version}.bundle'
             link_or_copy(objects / name, output / name)

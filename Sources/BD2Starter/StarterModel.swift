@@ -268,7 +268,7 @@ final class StarterModel: ObservableObject {
                 if openedGame && !Task.isCancelled {
                     NSApp.terminate(nil)
                 } else {
-                    if (requestedUpdate && failure == nil) || launchError != nil { refresh() }
+                    if !Task.isCancelled && ((requestedUpdate && failure == nil) || launchError != nil) { refresh() }
                     else { refreshLocal() }
                     if let failure { nativeError = failure }
                 }
@@ -277,9 +277,7 @@ final class StarterModel: ObservableObject {
                 let lock = action == .resume ? nil : try lockGameOperation()
                 defer { try? lock?.close() }
                 if requestedUpdate, let candidate {
-                    _ = try await Task.detached(priority: .userInitiated) {
-                        try store.install(candidate, at: destination) { Self.runningGame(at: $0) != nil }
-                    }.value
+                    _ = try await store.install(candidate, at: destination) { Self.runningGame(at: $0) != nil }
                 }
                 if requestedUpdate { return }
                 try Task.checkCancellation()

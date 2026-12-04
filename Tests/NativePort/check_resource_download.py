@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native'))
 import resource_download as api
+from resource_catalog import read_bundle_catalog
 
 
 class Response(io.BytesIO):
@@ -48,7 +49,8 @@ class ResourceDownloadTests(unittest.TestCase):
 
     def run_sync(self):
         events = []
-        result = api.sync_resources(self.catalog, self.cache, self.root/'state', lambda d,t: events.append((d,t)))
+        catalog = read_bundle_catalog(self.catalog, for_download=True)
+        result = api.sync_resources(catalog, self.cache, self.root/'state', lambda d,t: events.append((d,t)))
         self.assertEqual(events, [(0,1), (1,1)])
         return result
 

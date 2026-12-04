@@ -21,7 +21,7 @@ from UnityPy.exceptions import TypeTreeError, UnityVersionFallbackError
 from UnityPy.files import BundleFile
 from UnityPy.streams import EndianBinaryReader
 from metal_shaders import Compiler, DX11, METAL, convert_shader, entries, metal_envelope, program_offset, u32
-from resource_catalog import HEX, LOCAL, bundle_locations, bundle_options, market_info, prepare_catalog
+from resource_catalog import HEX, market_info, prepare_catalog, read_bundle_catalog
 from shader_inventory import GPU_CLASSES, shader_inventory
 
 CACHE_FORMAT = 1
@@ -31,25 +31,6 @@ class BundleChecksum(BundleFile):
     # Unity 的 CRC32 覆盖解压后的所有块，包含各文件之间的对齐字节。
     def read_files(self, reader, directory_info):
         self.crc = zlib.crc32(reader.bytes)
-
-
-def catalog_bundles(catalog):
-    remote = {}
-    local = set()
-    for location, extra, start in bundle_locations(catalog):
-        if location.startswith(LOCAL):
-            local.add(location)
-            continue
-        opts, _ = bundle_options(extra, start)
-        key, version = opts['m_BundleName'], opts['m_Hash']
-        if not all(isinstance(v, str) and HEX.fullmatch(v) for v in (key, version)):
-            raise ValueError(f'未识别的资源标识：{location}')
-        identity = key + '-' + version
-        crc = opts['m_Crc']
-        if identity in remote and remote[identity][1] != crc:
-            raise ValueError(f'同一资源版本出现冲突的 CRC：{identity}')
-        remote[identity] = (location.replace('\\', '/').rsplit('/', 1)[-1], crc)
-    return remote, len(local)
 
 
 def source_stamp(path, *, artifact=False):
@@ -166,6 +147,11 @@ def staged_progress(stage):
     return update
 
 
+def require_builtin_shader(local):
+    if not any(name.endswith('_unitybuiltinshaders.bundle') for name in local):
+        raise ValueError('随包 Metal 资源缺少内置着色器条目')
+
+
 def shipped_index(data, *, required=False):
     directory = data / 'StreamingAssets/bd2-metal'
     index = directory / 'bundles.tsv'
@@ -188,6 +174,8 @@ def shipped_index(data, *, required=False):
                 raise ValueError('随包 Metal 资源标识无效')
             identity = key + '-' + version
             remote[identity] = (directory / (identity + '.bundle'), spec)
+    if required:
+        require_builtin_shader(local)
     inventory = directory / 'report.json'
     if remote and inventory.is_file():
         for row in json.loads(inventory.read_bytes())['bundles']:
@@ -299,12 +287,10 @@ PROCESS_ERRORS = (OSError, ValueError, KeyError, IndexError, EOFError, RuntimeEr
                   UnityVersionFallbackError, struct.error)
 
 
-def preprocess(catalog_path, download_cache, compiler, state_root, shipped=(), *, local_artifacts=None,
+def preprocess(catalog, download_cache, compiler, state_root, shipped=(), *, local_artifacts=None,
                verify=False, progress=None):
     started = time.monotonic()
-    raw_catalog = catalog_path.read_bytes()
-    catalog_hash = hashlib.sha256(raw_catalog).hexdigest()
-    packages, local_count = catalog_bundles(json.loads(raw_catalog))
+    packages, local_count = catalog.remote, catalog.local_count
     state_dir = state_root / f'v{CACHE_FORMAT}-{compiler.cache.name}-{UnityPy.__version__}-{hashlib.sha256(compiler.envelope).hexdigest()[:16]}'
     state_dir.mkdir(parents=True, exist_ok=True)
     objects = state_dir / 'objects'
@@ -335,8 +321,9 @@ def preprocess(catalog_path, download_cache, compiler, state_root, shipped=(), *
                 local_results.append({'name': name, 'verified': False, 'error': str(exc)})
             if progress:
                 progress(i, total)
-        for i, (identity, (name, crc)) in enumerate(packages.items(), 1):
-            key, version = identity.split('-')
+        for i, ((key, version), bundle_entry) in enumerate(packages.items(), 1):
+            identity = key + '-' + version
+            name, crc = bundle_entry.location.rsplit('/', 1)[-1], bundle_entry.crc
             source = download_cache / key / version / '__data'
             cached_file = objects / (identity + '.bundle')
             present = source.is_file()
@@ -408,7 +395,7 @@ def preprocess(catalog_path, download_cache, compiler, state_root, shipped=(), *
                 db.commit()
                 print(f'已核对 {i}/{len(packages)} 个资源，转换结果 {len(records)} 个，缓存命中 {hits} 个。', flush=True)
     totals = {k:counts[k] for k in ('shipped','missing','no_shader','native_metal','converted','partial','unsupported','failed')}
-    report = {'catalog_sha256':catalog_hash, 'local_count':local_count, 'remote_count':len(packages),
+    report = {'catalog_sha256':catalog.sha256, 'local_count':local_count, 'remote_count':len(packages),
               'cached_sources':available, 'missing_sources':len(packages)-available, 'states':totals,
               'candidates':sum(1 for row in report_rows if row.get('shader_count', 0)),
               'shader_objects':sum(row.get('shader_count',0) for row in report_rows),
@@ -473,13 +460,15 @@ def main():
     args = parser.parse_args()
     with exclusive(args.output):
         work = args.output / '.work'
-        catalog = args.catalog
+        catalog_path = args.catalog
         resources = None
         if args.prepare_game:
             from resource_download import sync_resources
             resource_progress = staged_progress('resources')
             resource_progress(0, 0)
-            catalog = prepare_catalog(args.data, args.catalog, args.output)
+            catalog_path = prepare_catalog(args.data, args.catalog, args.output)
+        catalog = read_bundle_catalog(catalog_path, for_download=args.prepare_game)
+        if args.prepare_game:
             resources = sync_resources(catalog, args.download_cache, work, resource_progress)
         compiler = Compiler(metal_envelope(args.data / 'Resources/unity default resources'), str(args.vkd), str(args.cross), work / 'msl')
         shipped, local = shipped_index(args.data, required=args.prepare_game)

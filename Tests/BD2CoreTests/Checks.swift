@@ -19,8 +19,8 @@ enum Checks {
             print("通过：清单继承、协议路由、渠道设置、升级发布及失败回滚")
             try await PackageInstallerTests.run()
             print("通过：游戏包校验、解包与失败处理")
-            try NativeGameTests.run()
-            print("通过：Mac 发布清单、离线安装、换版和签名校验")
+            try await NativeGameTests.run()
+            print("通过：Mac 发布清单、离线安装、取消换版和签名校验")
             if CommandLine.arguments.contains("--official") { try await checkOfficialInstall() }
         } catch {
             FileHandle.standardError.write(Data(("验证失败：" + error.localizedDescription + "\n").utf8))

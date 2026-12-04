@@ -4,7 +4,7 @@ import Foundation
 enum NativeGameTests {
     private static let files = FileManager.default
 
-    static func run() throws {
+    static func run() async throws {
         let root = files.temporaryDirectory.appendingPathComponent("BD2原生更新-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
@@ -19,11 +19,12 @@ enum NativeGameTests {
                                 version: "2.40.16", revision: 2, nested: true)
         let target = root.appendingPathComponent("Applications/BD2Game.app")
         try launchStatus(old: old, new: new, patch: patch)
-        try installAndUpgrade(at: target, old: old, new: new, patch: patch)
-        try protectExistingFiles(in: root, target: target, release: new)
-        try missingOrMalformedManifest(in: root, release: old)
-        try changedReleaseKeepsOldGame(in: root, old: old, new: new, patch: patch)
-        try rejectNonNativeGame(in: root, binary: binary)
+        try await installAndUpgrade(at: target, old: old, new: new, patch: patch)
+        try await cancelledUpdateKeepsOldGame(in: root, old: old, new: new)
+        try await protectExistingFiles(in: root, target: target, release: new)
+        try await missingOrMalformedManifest(in: root, release: old)
+        try await changedReleaseKeepsOldGame(in: root, old: old, new: new, patch: patch)
+        try await rejectNonNativeGame(in: root, binary: binary)
     }
 
     private static func launchStatus(old: Fixture, new: Fixture, patch: Fixture) throws {
@@ -60,23 +61,25 @@ enum NativeGameTests {
         }
     }
 
-    private static func installAndUpgrade(at target: URL, old: Fixture, new: Fixture, patch: Fixture) throws {
-        try require(try old.store.install(old.package, at: target) { _ in false }.url == target)
-        try require(try new.store.install(new.package, at: target) { _ in false }.pcBuild == "10")
-        try rejects("不能把新版替换成旧版") { try old.store.install(old.package, at: target) { _ in false } }
-        try rejects("游戏运行中不能替换应用") { try patch.store.install(patch.package, at: target) { _ in true } }
+    private static func installAndUpgrade(at target: URL, old: Fixture, new: Fixture, patch: Fixture) async throws {
+        let installed = try await old.store.install(old.package, at: target) { _ in false }
+        try require(installed.url == target)
+        let upgraded = try await new.store.install(new.package, at: target) { _ in false }
+        try require(upgraded.pcBuild == "10")
+        try await rejects("不能把新版替换成旧版") { try await old.store.install(old.package, at: target) { _ in false } }
+        try await rejects("游戏运行中不能替换应用") { try await patch.store.install(patch.package, at: target) { _ in true } }
         var queries = 0
-        try rejects("复制期间启动游戏也必须保留旧版") {
-            try patch.store.install(patch.package, at: target) { _ in
+        try await rejects("复制期间启动游戏也必须保留旧版") {
+            try await patch.store.install(patch.package, at: target) { _ in
                 queries += 1
                 return queries > 1
             }
         }
         try require(try NativeGame.read(at: target).revision == 1)
         var concurrentRejected = false
-        let updated = try patch.store.install(patch.package, at: target) { _ in
+        let updated = try await patch.store.install(patch.package, at: target) { _ in
             if !concurrentRejected {
-                do { _ = try patch.store.install(patch.package, at: target) { _ in false } }
+                do { _ = try await patch.store.install(patch.package, at: target) { _ in false } }
                 catch { concurrentRejected = true }
             }
             return false
@@ -84,28 +87,58 @@ enum NativeGameTests {
         try require(concurrentRejected && updated.revision == 2, "同一目标不能并发换版")
     }
 
-    private static func protectExistingFiles(in root: URL, target: URL, release: Fixture) throws {
+    private static func cancelledUpdateKeepsOldGame(in root: URL, old: Fixture, new: Fixture) async throws {
+        let folder = root.appendingPathComponent("取消换版")
+        let target = folder.appendingPathComponent("BD2Game.app")
+        let installed = try await old.store.install(old.package, at: target) { _ in false }
+        let (staged, signal) = AsyncStream<Void>.makeStream()
+        let (resume, release) = AsyncStream<Void>.makeStream()
+        let update = Task {
+            defer { signal.finish() }
+            var queries = 0
+            return try await new.store.install(new.package, at: target) { _ in
+                queries += 1
+                if queries == 2 {
+                    // 第二次查询发生在暂存包完成复制和验签后、原子换包前。
+                    signal.yield(())
+                    for await _ in resume { break }
+                }
+                return false
+            }
+        }
+        for await _ in staged { break }
+        update.cancel()
+        release.finish()
+        do {
+            _ = try await update.value
+            throw CheckFailure("取消的更新仍发布了新版本")
+        } catch is CancellationError {}
+        try require(try NativeGame.read(at: target) == installed, "取消后应保留原签名版本")
+        try require(try files.contentsOfDirectory(atPath: folder.path) == ["BD2Game.app"], "取消后应回收暂存目录")
+    }
+
+    private static func protectExistingFiles(in root: URL, target: URL, release: Fixture) async throws {
         let foreign = root.appendingPathComponent("其他.app")
         try files.createDirectory(at: foreign, withIntermediateDirectories: false)
         let marker = foreign.appendingPathComponent("保留此文件")
         try Data([42]).write(to: marker)
-        try rejects("已有的外来目录必须原样保留") { try release.store.install(release.package, at: foreign) { _ in false } }
+        try await rejects("已有的外来目录必须原样保留") { try await release.store.install(release.package, at: foreign) { _ in false } }
         try require(try Data(contentsOf: marker) == Data([42]))
         let link = root.appendingPathComponent("链接.app")
         try files.createSymbolicLink(at: link, withDestinationURL: target)
-        try rejects("不能跟随游戏包符号链接") { try NativeGame.read(at: link) }
-        try rejects("不能替换游戏包符号链接") { try release.store.install(release.package, at: link) { _ in false } }
+        try await rejects("不能跟随游戏包符号链接") { try NativeGame.read(at: link) }
+        try await rejects("不能替换游戏包符号链接") { try await release.store.install(release.package, at: link) { _ in false } }
         try files.removeItem(at: link)
         try files.createSymbolicLink(at: link, withDestinationURL: root.appendingPathComponent("缺失"))
-        try rejects("不能覆盖悬空的符号链接") { try release.store.install(release.package, at: link) { _ in false } }
+        try await rejects("不能覆盖悬空的符号链接") { try await release.store.install(release.package, at: link) { _ in false } }
         try require(try files.destinationOfSymbolicLink(atPath: link.path).hasSuffix("缺失"))
         do {
-            _ = try release.store.install(release.package, at: marker.appendingPathComponent("BD2Game.app")) { _ in false }
+            _ = try await release.store.install(release.package, at: marker.appendingPathComponent("BD2Game.app")) { _ in false }
             throw CheckFailure("父路径为普通文件时不能安装")
         } catch is StarterError {}
     }
 
-    private static func missingOrMalformedManifest(in root: URL, release: Fixture) throws {
+    private static func missingOrMalformedManifest(in root: URL, release: Fixture) async throws {
         let updates = root.appendingPathComponent("空发布")
         let empty = NativeGameStore(updates: updates)
         try require(try empty.available() == nil)
@@ -114,7 +147,7 @@ enum NativeGameTests {
             .write(to: updates.appendingPathComponent(".bd2-receipt.json"))
         try require(try empty.available() == nil, "PC 安装收据不能作为 Mac 发布")
         try files.createDirectory(at: updates.appendingPathComponent("current"), withIntermediateDirectories: false)
-        try rejects("已存在却不完整的发布必须报错") { try empty.available() }
+        try await rejects("已存在却不完整的发布必须报错") { try empty.available() }
 
         let manifest = release.package.game.url.deletingLastPathComponent().appendingPathComponent("release.json")
         let original = try Data(contentsOf: manifest)
@@ -123,40 +156,40 @@ enum NativeGameTests {
         for revision in ["true", "1.0", "\"1\"", "0", "-1", "2"] {
             let json = #"{"pcBuild":"9","gameVersion":"2.39.10","portRevision":\#(revision),"cdHash":"\#(hash)"}"#
             try Data(json.utf8).write(to: manifest)
-            try rejects("清单的移植修订号 \(revision) 无效或与游戏不符") { try release.store.available() }
+            try await rejects("清单的移植修订号 \(revision) 无效或与游戏不符") { try release.store.available() }
         }
         try original.write(to: manifest)
     }
 
-    private static func changedReleaseKeepsOldGame(in root: URL, old: Fixture, new: Fixture, patch: Fixture) throws {
+    private static func changedReleaseKeepsOldGame(in root: URL, old: Fixture, new: Fixture, patch: Fixture) async throws {
         let rollback = root.appendingPathComponent("回滚/BD2Game.app")
-        _ = try old.store.install(old.package, at: rollback) { _ in false }
+        _ = try await old.store.install(old.package, at: rollback) { _ in false }
         let nestedData = patch.package.game.url.appendingPathComponent("Contents/Helpers/Check.app/Contents/Resources/data")
         try Data("已修改".utf8).write(to: nestedData)
-        try rejects("嵌套程序签名损坏时不能发布到目标") {
-            try patch.store.install(patch.package, at: rollback) { _ in false }
+        try await rejects("嵌套程序签名损坏时不能发布到目标") {
+            try await patch.store.install(patch.package, at: rollback) { _ in false }
         }
         try require(try NativeGame.read(at: rollback).pcBuild == "9")
         let app = new.package.game.url
         let resource = app.appendingPathComponent("Contents/Resources/data")
         try Data("另一份有效签名包".utf8).write(to: resource)
         try sign(app)
-        try rejects("清单的签名摘要必须匹配应用") { try new.store.available() }
-        try rejects("检查后被替换成另一份有效签名包也不能安装") {
-            try new.store.install(new.package, at: rollback) { _ in false }
+        try await rejects("清单的签名摘要必须匹配应用") { try new.store.available() }
+        try await rejects("检查后被替换成另一份有效签名包也不能安装") {
+            try await new.store.install(new.package, at: rollback) { _ in false }
         }
         try require(try NativeGame.read(at: rollback).pcBuild == "9")
     }
 
-    private static func rejectNonNativeGame(in root: URL, binary: URL) throws {
+    private static func rejectNonNativeGame(in root: URL, binary: URL) async throws {
         let intel = root.appendingPathComponent("intel")
         try command("/usr/bin/lipo", [binary.path, "-thin", "x86_64", "-output", intel.path])
         let intelApp = root.appendingPathComponent("Intel.app")
         try makeApp(at: intelApp, binary: intel, build: "10", revision: 1)
-        try rejects("Intel 专用入口不能当作 Apple 芯片版") { try NativeGame.read(at: intelApp) }
+        try await rejects("Intel 专用入口不能当作 Apple 芯片版") { try NativeGame.read(at: intelApp) }
         let other = root.appendingPathComponent("其他签名应用.app")
         try makeApp(at: other, binary: binary, build: "10", revision: 1, id: "local.other.game")
-        try rejects("不能打开标识不符的已签名应用") { try NativeGame.read(at: other) }
+        try await rejects("不能打开标识不符的已签名应用") { try NativeGame.read(at: other) }
     }
 
     private struct Fixture {
@@ -223,8 +256,8 @@ enum NativeGameTests {
         return message
     }
 
-    private static func rejects<T>(_ message: String, _ action: () throws -> T) throws {
-        do { _ = try action() } catch { return }
+    private static func rejects<T>(_ message: String, _ action: () async throws -> T) async throws {
+        do { _ = try await action() } catch { return }
         throw CheckFailure(message)
     }
 }

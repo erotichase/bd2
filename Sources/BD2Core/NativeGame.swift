@@ -178,7 +178,8 @@ public struct NativeGameStore: Sendable {
     }
 
     public func install(_ release: NativeRelease, at destination: URL,
-                        isRunning: (URL) -> Bool) throws -> NativeGame {
+                        isRunning: (URL) async -> Bool) async throws -> NativeGame {
+        try Task.checkCancellation()
         let files = FileManager.default
         let parent = destination.deletingLastPathComponent()
         guard destination.isFileURL, destination.pathExtension.lowercased() == "app" else {
@@ -208,7 +209,7 @@ public struct NativeGameStore: Sendable {
             default: break
             }
         }
-        guard !isRunning(destination) else { throw StarterError("请先退出游戏，再安装新版本。") }
+        guard await !isRunning(destination) else { throw StarterError("请先退出游戏，再安装新版本。") }
         try Task.checkCancellation()
 
         let stage = parent.appendingPathComponent(".bd2-native-" + UUID().uuidString, isDirectory: true)
@@ -233,7 +234,8 @@ public struct NativeGameStore: Sendable {
         guard try installedGame(at: destination) == existing else {
             throw StarterError("安装位置已改变，请重新检查更新。")
         }
-        guard !isRunning(destination) else { throw StarterError("游戏已在安装期间启动，请退出游戏后重试。") }
+        guard await !isRunning(destination) else { throw StarterError("游戏已在安装期间启动，请退出游戏后重试。") }
+        try Task.checkCancellation()
         // 首装只接受空位置。换版时旧包原子交换到私有暂存目录，随后统一回收。
         let mode = existing == nil ? RENAME_EXCL : RENAME_SWAP
         guard renamex_np(copy.path, destination.path, UInt32(mode)) == 0 else {

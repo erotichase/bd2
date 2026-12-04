@@ -29,7 +29,7 @@ root = Path(sys.argv[1])
 sys.path[:0] = [str(root / "native"), str(root / "scripts")]
 import UnityPy
 from UnityPy.streams import EndianBinaryReader
-from preprocess_shaders import BundleChecksum
+from preprocess_shaders import BundleChecksum, require_builtin_shader
 from publish_directory import publish_directory
 from resource_catalog import LOCAL, ROW, bundle_options
 
@@ -92,8 +92,7 @@ def check_resources(app, release):
         if (len(raw) != int(size) or hashlib.sha256(raw).hexdigest()[:32] != native_hash
                 or BundleChecksum(EndianBinaryReader(raw), None).crc != int(crc)):
             raise ValueError(f"资源大小、内容哈希或解压 CRC32 不符：{path.name}")
-    if not any(name.endswith("_unitybuiltinshaders.bundle") for name in local):
-        raise ValueError("随包 Metal 资源缺少内置着色器条目")
+    require_builtin_shader(local)
     print(f"已验证 {len(local)} 个随包资源和 {len(cached)} 个热更新 Metal 副本。")
     return local, cached
 

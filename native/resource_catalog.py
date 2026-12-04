@@ -1,5 +1,6 @@
 """读取 Addressables 资源目录，为独立 PC 渠道选择并校验当前版本的清单。"""
 import base64
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import re
 import shutil
 import struct
 import tempfile
+from typing import NamedTuple
 from urllib.request import Request, urlopen
 
 MAINTENANCE = 'https://mt.bd2.pmang.cloud/MaintenanceInfo'
@@ -41,6 +43,45 @@ def bundle_options(extra, start):
     length, = struct.unpack_from('<I', extra, offset)
     options = json.loads(extra[offset + 4:offset + 4 + length].decode('utf-16-le'))
     return options, offset
+
+
+class RemoteBundle(NamedTuple):
+    location: str
+    crc: int
+    size: int | None
+
+
+@dataclass
+class BundleCatalog:
+    path: Path
+    sha256: str
+    local_count: int
+    remote: dict[tuple[str, str], RemoteBundle]
+
+
+def read_bundle_catalog(path, *, for_download=False):
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    entries = json.loads(raw)
+    del raw
+    local, remote = set(), {}
+    for location, extra, start in bundle_locations(entries, validate_base64=for_download):
+        if location.startswith(LOCAL):
+            local.add(location)
+            continue
+        options, _ = bundle_options(extra, start)
+        key = options['m_BundleName'], options['m_Hash']
+        if not all(isinstance(v, str) and HEX.fullmatch(v) for v in key):
+            raise ValueError(f'未识别的资源标识：{location}')
+        bundle = RemoteBundle(location.replace('\\', '/'), options['m_Crc'], options.get('m_BundleSize'))
+        previous = remote.get(key)
+        if previous is not None:
+            if previous.crc != bundle.crc:
+                raise ValueError(f'同一资源版本出现冲突的 CRC：{location}')
+            if for_download and previous != bundle:
+                raise ValueError(f'同一版本有互相冲突的下载条目：{location}')
+        remote[key] = bundle
+    return BundleCatalog(path, digest, len(local), remote)
 
 
 def market_info(game_version):
