@@ -283,7 +283,7 @@ final class LauncherModel: ObservableObject {
             return
         }
         guard let url = GamePreferenceBridge.findAppURL(named: "BD2Dashboard") else {
-            nativeError = "未找到 BD2Dashboard.app。请先运行 ./scripts/bd2.py build-dashboard 或安装完整套件。"
+            nativeError = "未找到 BD2Dashboard.app。请先运行 ./Scripts/bd2.py build-dashboard 或安装完整套件。"
             return
         }
         let config = NSWorkspace.OpenConfiguration()

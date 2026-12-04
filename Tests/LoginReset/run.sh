@@ -25,7 +25,7 @@ cat > "$app/Resources/Data/StreamingAssets/google-services-desktop.json" <<'JSON
 JSON
 xcrun clang -fobjc-arc -framework AppKit -framework WebKit "$root/Tests/LoginReset/Fixture.m" -o "$app/MacOS/UnityPlayer"
 # 钥匙串用夹具替身核对删除条件，测试不会访问用户的钥匙串。
-xcrun clang++ -std=c++17 -fobjc-arc -DSecItemDelete=BD2FixtureDelete -c "$root/native/BD2ResetLogin.mm" -o "$work/reset.o"
+xcrun clang++ -std=c++17 -fobjc-arc -DSecItemDelete=BD2FixtureDelete -c "$root/Native/BD2ResetLogin.mm" -o "$work/reset.o"
 xcrun clang -fobjc-arc -c "$root/Tests/LoginReset/KeychainFixture.m" -o "$work/keychain.o"
 xcrun clang++ "$work/reset.o" "$work/keychain.o" -framework AppKit -framework WebKit -framework Security -o "$app/MacOS/BD2ResetLogin"
 unset CFFIXED_USER_HOME

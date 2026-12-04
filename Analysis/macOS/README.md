@@ -43,9 +43,9 @@ Apple M4（120 Hz 内屏、High、1814×1020、HDR）标题画面后台可见 88
 
 ```sh
 measure_dir=$(mktemp -d)
-./scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/window" states
-./scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/minimize" minimized
-./scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/rates" rates
+./Scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/window" states
+./Scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/minimize" minimized
+./Scripts/bd2.py check-perf dist/BD2Game.app "$measure_dir/rates" rates
 ```
 
 ## 已验证问题与记录
@@ -61,8 +61,8 @@ measure_dir=$(mktemp -d)
 工作区 `.build/native-tools` 与 `.build/native-python` 已缓存本机构建工具。游戏数据默认取自 `~/Library/Application Support/BD2Starter/Game`，缺失或版本不符时自动拉取并解包到 `.build/pc-source/<PC构建号>/Game`；公共热更新缓存与目录可通过 `BD2_DOWNLOAD_CACHE` 与 `BD2_UPDATE_CATALOG` 指定。
 
 ```sh
-./scripts/bd2.py build-game
-./scripts/bd2.py check-update
+./Scripts/bd2.py build-game
+./Scripts/bd2.py check-update
 ./Tests/NativeWebKit/run.sh
 ./Tests/LoginReset/run.sh
 ./Tests/NativePort/check-publish-rollback.sh

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Native'))
 import resource_download as api
 from resource_catalog import read_bundle_catalog
 

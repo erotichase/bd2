@@ -24,10 +24,10 @@ cat > "$work/offline.sb" <<'SB'
 (deny network-bind)
 SB
 xcrun clang -fobjc-arc -Wall -framework AppKit -framework WebKit -lsandbox \
-    "$here/CallbackChecks.m" "$root/native/BD2WebKit.m" -o "$app/Contents/MacOS/checks"
+    "$here/CallbackChecks.m" "$root/Native/BD2WebKit.m" -o "$app/Contents/MacOS/checks"
 set +e
 /usr/bin/env HOME="$work/user" CFFIXED_USER_HOME="$work/user" TMPDIR="$work/tmp" \
-  /usr/bin/sandbox-exec -f "$work/offline.sb" "$app/Contents/MacOS/checks" "$root/native/Info.plist" >"$work/test.out" 2>"$work/test.err"
+  /usr/bin/sandbox-exec -f "$work/offline.sb" "$app/Contents/MacOS/checks" "$root/Native/Info.plist" >"$work/test.out" 2>"$work/test.err"
 status=$?
 set -e
 if /usr/bin/grep -Fq 'BD2_FIXTURE_ONLY' "$work/test.out" "$work/test.err"; then

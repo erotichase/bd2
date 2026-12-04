@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="172" viewBox="0 0 600 172" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">启动器命令路径 · v1</title>
+  <desc id="desc">设计预览，尚未实现。打开 Dashboard 时找不到应用，错误提示中的命令使用 Scripts 目录。</desc>
+  <rect width="600" height="172" rx="12" fill="#f3f3f5"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" fill="#202124">
+    <text x="22" y="32" font-size="17" font-weight="600">启动器错误提示 · v1</text>
+    <text x="22" y="57" font-size="13" fill="#55585e">打开 Dashboard 时找不到应用 · 设计预览，尚未实现</text>
+    <rect x="20" y="77" width="560" height="72" rx="8" fill="#fafafa" stroke="#d9d9dc"/>
+    <path d="M43 99l8 14H35z M43 104v4 M43 110v1" fill="none" stroke="#27272a" stroke-width="1.3" stroke-linejoin="round"/>
+    <text x="59" y="111" font-size="13">未找到 BD2Dashboard.app。请先运行 ./Scripts/bd2.py build-dashboard</text>
+    <text x="59" y="131" font-size="13">或安装完整套件。</text>
+  </g>
+</svg>

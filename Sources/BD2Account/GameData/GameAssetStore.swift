@@ -178,11 +178,11 @@ public final class GameAssetStore: @unchecked Sendable {
         for exe in candidates where FileManager.default.isExecutableFile(atPath: exe.path) {
             return (exe, [])
         }
-        // 开发模式回退：工作区 .build/native-python + native/extract_assets.py
+        // 开发模式回退：工作区 .build/native-python + Native/extract_assets.py
         var dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         for _ in 0..<5 {
             let py = dir.appendingPathComponent(".build/native-python/bin/python")
-            let script = dir.appendingPathComponent("native/extract_assets.py")
+            let script = dir.appendingPathComponent("Native/extract_assets.py")
             if FileManager.default.isExecutableFile(atPath: py.path),
                FileManager.default.fileExists(atPath: script.path) {
                 return (py, [script.path])

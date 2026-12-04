@@ -8,12 +8,12 @@
 
 | 任务 | 先查 | 定向验证入口 |
 | --- | --- | --- |
-| 判断范围、职责或交付状态 | [产品范围](docs/product.md#产品范围)、[模块职责](docs/architecture.md#总体组件)、[文档与调研索引](docs/research/README.md) | 只核涉及的应用目标、能力状态和已有记录 |
-| 启动器与账号面板界面、图标素材 | [组件入口](docs/desktop-ui.md#组件入口)、[素材与图标](docs/desktop-ui.md#素材与图标)、[界面验证](docs/desktop-ui.md#验证入口) | 按受影响应用构建并启动核对界面 |
-| 统一认证、Token 复用与登录重置 | [认证与防顶号](docs/technical-details.md#认证与防顶号)、[本地存储与并发锁](docs/technical-details.md#本地存储与并发锁) | [核心与认证验证](docs/technical-details.md#核心与认证验证) |
-| 只读游戏协议、静态表、诊断与 CDK | [只读协议与静态表](docs/technical-details.md#只读协议与静态表)、[协议调研](docs/research/gamekee-account-sync-research.md)、[风控守则](docs/research/account-ban-risk-notice.md#四使用与开发风控守则checklist) | [核心与认证验证](docs/technical-details.md#核心与认证验证) |
-| macOS 原生移植、窗口、帧率与 WebKit | [原生移植概览](docs/architecture.md#原生游戏移植层)、[移植实现](docs/technical-details.md#原生移植窗口与帧率)、[实测记录](anylize/macos/README.md) | [原生移植与热更新验证](docs/technical-details.md#原生移植与热更新验证) |
-| 热更新目录、Metal 着色器与构建发布 | [热更新与着色器](docs/technical-details.md#热更新目录与着色器预处理)、[构建与发布](docs/technical-details.md#构建与发布) | [原生移植与热更新验证](docs/technical-details.md#原生移植与热更新验证) |
+| 判断范围、职责或交付状态 | [产品范围](Documentation/product.md#产品范围)、[模块职责](Documentation/architecture.md#总体组件)、[文档与调研索引](Documentation/Research/README.md) | 只核涉及的应用目标、能力状态和已有记录 |
+| 启动器与账号面板界面、图标素材 | [组件入口](Documentation/desktop-ui.md#组件入口)、[素材与图标](Documentation/desktop-ui.md#素材与图标)、[界面验证](Documentation/desktop-ui.md#验证入口) | 按受影响应用构建并启动核对界面 |
+| 统一认证、Token 复用与登录重置 | [认证与防顶号](Documentation/technical-details.md#认证与防顶号)、[本地存储与并发锁](Documentation/technical-details.md#本地存储与并发锁) | [核心与认证验证](Documentation/technical-details.md#核心与认证验证) |
+| 只读游戏协议、静态表、诊断与 CDK | [只读协议与静态表](Documentation/technical-details.md#只读协议与静态表)、[协议调研](Documentation/Research/gamekee-account-sync-research.md)、[风控守则](Documentation/Research/account-ban-risk-notice.md#四使用与开发风控守则checklist) | [核心与认证验证](Documentation/technical-details.md#核心与认证验证) |
+| macOS 原生移植、窗口、帧率与 WebKit | [原生移植概览](Documentation/architecture.md#原生游戏移植层)、[移植实现](Documentation/technical-details.md#原生移植窗口与帧率)、[实测记录](Analysis/macOS/README.md) | [原生移植与热更新验证](Documentation/technical-details.md#原生移植与热更新验证) |
+| 热更新目录、Metal 着色器与构建发布 | [热更新与着色器](Documentation/technical-details.md#热更新目录与着色器预处理)、[构建与发布](Documentation/technical-details.md#构建与发布) | [原生移植与热更新验证](Documentation/technical-details.md#原生移植与热更新验证) |
 
 ## UI 修改确认
 
@@ -23,10 +23,10 @@
 
 ## 开发与验证
 
-- 遵循所在语言和文件既有风格（Swift、Objective-C／Objective-C++、C#、Python、Bash），具体工具链与编译约定见 [技术细节](docs/technical-details.md#语言与构建工具链)。
+- 遵循所在语言和文件既有风格（Swift、Objective-C／Objective-C++、C#、Python、Bash），具体工具链与编译约定见 [技术细节](Documentation/technical-details.md#语言与构建工具链)。
 - 日常开发与回归优先走离线校验和断网沙盒，避免无必要触发真实登录。协议、凭据、静态表、资源目录与着色器改动须补对应离线回归；涉及应用打包、签名、窗口或 WebKit 的改动须构建并实机启动验证。
 - 仅因跨模块影响、定位失败或发布门禁扩大验证，通过后无需重复执行。纯文案和样式改动按影响核对界面与构建，避免机械式全量跑测。
-- 架构、能力边界、协议契约或风控结论变化时，同步更新 `docs/` 与 `README.md`。提交前核对 `git diff` 排除凭据与缓存产物，提交聚焦，UI 改动附对照截图。
+- 架构、能力边界、协议契约或风控结论变化时，同步更新 `Documentation/` 与 `README.md`。提交前核对 `git diff` 排除凭据与缓存产物，提交聚焦，UI 改动附对照截图。
 
 ## 真实服务与凭据
 

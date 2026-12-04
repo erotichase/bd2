@@ -9,7 +9,7 @@ active_stage=
 
 usage() {
     cat <<'EOF'
-用法：./scripts/install.sh [all|launcher|dashboard|game] [--no-build]
+用法：./Scripts/install.sh [all|launcher|dashboard|game] [--no-build]
 
   all         构建并安装 BD2Launcher.app、BD2Dashboard.app 与 BD2Game.app（默认）
   launcher    仅构建并安装 BD2Launcher.app
@@ -96,13 +96,13 @@ PY
 
 if (( !no_build )); then
     if [[ "$target" == launcher || "$target" == all ]]; then
-        "$root/scripts/bd2.py" build-launcher
+        "$root/Scripts/bd2.py" build-launcher
     fi
     if [[ "$target" == dashboard || "$target" == all ]]; then
-        "$root/scripts/bd2.py" build-dashboard
+        "$root/Scripts/bd2.py" build-dashboard
     fi
     if [[ "$target" == game || "$target" == all ]]; then
-        "$root/scripts/bd2.py" build-game
+        "$root/Scripts/bd2.py" build-game
     fi
 fi
 

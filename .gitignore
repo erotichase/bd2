@@ -1,7 +1,7 @@
 /.build/
 /dist/
 .DS_Store
-/native/Retarget/bin/
-/native/Retarget/obj/
+/Native/Retarget/bin/
+/Native/Retarget/obj/
 __pycache__/
 .ruff_cache/

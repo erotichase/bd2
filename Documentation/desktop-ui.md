@@ -33,20 +33,20 @@
 
 - **样式复用**：面板视觉组件集中定义于 `Sources/BD2Dashboard/Views/GameAssetViews.swift`（`GameKeeTheme`、`GameSpriteImage`、`TitleRibbonBadge`、`CharacterPortraitBox`、`EquipmentIconBox`、`ItemTileCard`、`CDKRewardCard`），新增或调整卡片时优先复用现有样式与组件。
 - **防顶号交互**：当 `DashboardModel.gameRunning` 为真时，打开面板仅加载本地快照并显示状态提示；用户点击手动同步时必须经 `confirmingForceSync` 二次确认，禁止静默顶号。
-- **UI 修改门控**：任何桌面 UI 新增或修改（含文案、间距与图标样式）均须遵守 [AGENTS.md](../AGENTS.md#ui-修改确认) 的三步预览确认流程，设计预览归档至 [design/README.md](design/README.md)。
+- **UI 修改门控**：任何桌面 UI 新增或修改（含文案、间距与图标样式）均须遵守 [AGENTS.md](../AGENTS.md#ui-修改确认) 的三步预览确认流程，设计预览归档至 [Design/README.md](Design/README.md)。
 
 ## 素材与图标
 
-- **解包引擎**：`native/extract_assets.py` 使用 `UnityPy` 与 `Pillow` 从本机 Unity Addressables 缓存提取官方立绘头像、服装图标、装备图标、资源／道具图标、属性图标与卡带封面。
-- **应用集成**：`./scripts/bd2.py build-dashboard` 会通过 PyInstaller 将 `native/extract_assets.py` 打包为 `BD2Dashboard.app` 内置助手；运行时由 `Sources/BD2Account/GameData/GameAssetStore.swift` 按需触发解包并缓存至本地缓存目录，无须用户手动配置 Python 环境。
+- **解包引擎**：`Native/extract_assets.py` 使用 `UnityPy` 与 `Pillow` 从本机 Unity Addressables 缓存提取官方立绘头像、服装图标、装备图标、资源／道具图标、属性图标与卡带封面。
+- **应用集成**：`./Scripts/bd2.py build-dashboard` 会通过 PyInstaller 将 `Native/extract_assets.py` 打包为 `BD2Dashboard.app` 内置助手；运行时由 `Sources/BD2Account/GameData/GameAssetStore.swift` 按需触发解包并缓存至本地缓存目录，无须用户手动配置 Python 环境。
 
 ## 验证入口
 
 ```sh
-./scripts/bd2.py build-launcher    # 编译、打包并签名 dist/BD2Launcher.app
-./scripts/bd2.py build-dashboard   # 编译、打包并签名 dist/BD2Dashboard.app（含图标解包助手）
-./scripts/install.sh launcher      # 可选：安装到 /Applications
-./scripts/install.sh dashboard     # 可选：安装到 /Applications
+./Scripts/bd2.py build-launcher    # 编译、打包并签名 dist/BD2Launcher.app
+./Scripts/bd2.py build-dashboard   # 编译、打包并签名 dist/BD2Dashboard.app（含图标解包助手）
+./Scripts/install.sh launcher      # 可选：安装到 /Applications
+./Scripts/install.sh dashboard     # 可选：安装到 /Applications
 ```
 
 启动验证要点：

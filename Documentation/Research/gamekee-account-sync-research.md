@@ -25,7 +25,7 @@
 |---|---|---|
 | **Google / Apple 登录** | GameKee 提供 Windows（`wikiBind.exe`）和 Android（`token-binder-v2.1.apk`）专用绑定工具并注册 `neo://` 自定义协议。用户在工具内发起 OAuth 登录，完成后浏览器重定向至 `neo://success?authorization_code=...&state=...`，工具拦截回调并 AES 加密为「Token 绑定码」，用户粘贴回网页后由 GameKee 后端换取令牌。 | - `POST https://global.neonapi.com/api/accounts/v3/firebase/web/login/start`（PKCE `code_challenge`）<br>- `POST https://global.neonapi.com/api/accounts/v3/firebase/web/login/code`（`authorization_code` + PKCE `code_verifier` 换取 `neon_access_token`） |
 | **邮箱登录** | GameKee 网页直接代调 Neon 邮箱验证码登录流程，无需外部小工具即可完成绑定。 | - `POST /api/accounts/v3/weblogin/sendAuthEmail`<br>- `POST /api/accounts/v3/weblogin/login/emailpincode` |
-| **本机 Mac 客户端直接读取** | 当前仓库的 Mac 原生版（`BD2Game.app`，偏好域 `local.bd2.game`，见 `native/BD2ResetLogin.mm`）在登录后已将 Neon 会话写入本机偏好设置，自建工具可直接读取复用。 | `~/Library/Preferences/local.bd2.game.plist` 包含：<br>`neon_access_token`、`neon_auth_provider`、`neon_auth_member`、`neon_udid`、`IsAutoLogin`、`StandaloneAutoLogin` |
+| **本机 Mac 客户端直接读取** | 当前仓库的 Mac 原生版（`BD2Game.app`，偏好域 `local.bd2.game`，见 `Native/BD2ResetLogin.mm`）在登录后已将 Neon 会话写入本机偏好设置，自建工具可直接读取复用。 | `~/Library/Preferences/local.bd2.game.plist` 包含：<br>`neon_access_token`、`neon_auth_provider`、`neon_auth_member`、`neon_udid`、`IsAutoLogin`、`StandaloneAutoLogin` |
 
 > **为什么 GameKee 页面提示「苹果设备暂不支持」？**  
 > 经分析其前端组件 `BindTokenModal`（`bindAppPlatform === "mac"`）与 `gameToolApp/detail` 返回结果，GameKee 仅发布了 Windows 与 Android 版绑定工具，并未提供 macOS 版的 `neo://` 回调拦截工具，**并非苹果系统或登录协议本身存在限制**。
@@ -33,7 +33,7 @@
 ### 2. 模拟官方游戏客户端登录游戏服（与顶号原因）
 
 1. **查询版本与服务地址（登录前公开接口）**：
-   - `PUT https://mt.bd2.pmang.cloud/MaintenanceInfo`：获取客户端版本与资源目录版本号（对应本仓库 `native/resource_catalog.py`）。
+   - `PUT https://mt.bd2.pmang.cloud/MaintenanceInfo`：获取客户端版本与资源目录版本号（对应本仓库 `Native/resource_catalog.py`）。
    - `PUT https://mt.bd2.pmang.cloud/ServerInfo`：动态获取游戏服网关与静态资源地址，实测返回：
      - 游戏主 API：`https://api.bd2.pmang.cloud/`
      - 静态表 CDN：`https://dl.bd2.pmang.cloud/GameData`

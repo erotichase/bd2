@@ -1,6 +1,6 @@
 # 总体架构
 
-本项目由 SwiftPM 多目标桌面套件（`BD2Launcher.app`、`BD2Dashboard.app` 及共享库 `BD2Core`／`BD2Account`）与 `native/` 下的 macOS 原生游戏移植层共同组成。
+本项目由 SwiftPM 多目标桌面套件（`BD2Launcher.app`、`BD2Dashboard.app` 及共享库 `BD2Core`／`BD2Account`）与 `Native/` 下的 macOS 原生游戏移植层共同组成。
 
 ## 总体组件
 
@@ -23,7 +23,7 @@ flowchart TB
     end
 
     subgraph Game["BD2Game.app (local.bd2.game)"]
-        Unity["Unity ARM64 播放器 + native/ 移植桥\nAppKit 窗口/帧率 · WKWebView · Metal 着色器 · 自动登录"]
+        Unity["Unity ARM64 播放器 + Native/ 移植桥\nAppKit 窗口/帧率 · WKWebView · Metal 着色器 · 自动登录"]
     end
 
     Login --> Auth
@@ -80,14 +80,14 @@ UI 层严格保持单向依赖：SwiftUI 视图仅通过各自的 `@MainActor` M
 
 ## 原生游戏移植层
 
-`native/` 与 `native/Retarget/` 负责将官方独立 PC 渠道游戏数据重定位到 macOS ARM64 Unity 播放器：
+`Native/` 与 `Native/Retarget/` 负责将官方独立 PC 渠道游戏数据重定位到 macOS ARM64 Unity 播放器：
 
 - **窗口与按需帧率**：`BD2Platform.m`、`BD2Presentation.m`、`BD2Window.h` 与 `BD2FramePacing.cs` 接入 AppKit 窗口几何同步与基于焦点、遮挡、低电量、温控及显示器刷新率的按需帧率控制。
 - **网页登录与缓存重置**：`BD2WebKit.m`／`BD2WebKit.cs` 为游戏内登录框接入 `WKWebView` 与 `neo://` 回调；`BD2ResetLogin.mm` 清理登录偏好、Keychain 与 WebKit Cookie。
-- **资源与托管重定向**：`BD2LocalBundles.cs` 统一本地随包资源、外部 Metal 缓存与热更新目录；`native/Retarget/` 使用 `Mono.Cecil` 对原版托管程序集做最小 IL 绑定改写。
+- **资源与托管重定向**：`BD2LocalBundles.cs` 统一本地随包资源、外部 Metal 缓存与热更新目录；`Native/Retarget/` 使用 `Mono.Cecil` 对原版托管程序集做最小 IL 绑定改写。
 - **着色器与图标预处理**：`metal_shaders.py`、`preprocess_shaders.py`、`shader_inventory.py` 与 `resource_catalog.py`／`resource_download.py` 负责资源目录解析与离线 DXBC → Metal 转换；`extract_assets.py` 为面板提取官方 UI 图标。
 
-详细实现与实测数据见 [技术细节](technical-details.md) 与 [macOS 原生移植与实测记录](../anylize/macos/README.md)。
+详细实现与实测数据见 [技术细节](technical-details.md) 与 [macOS 原生移植与实测记录](../Analysis/macOS/README.md)。
 
 ## 本地数据边界
 

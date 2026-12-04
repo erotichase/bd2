@@ -2,7 +2,7 @@
 
 本项目围绕《棕色尘埃2》（BrownDust 2）独立 PC 渠道客户端构建 macOS（Apple Silicon，macOS 13+）原生应用套件，包含三个核心可执行应用：启动器、独立账号面板与原生移植游戏本体。
 
-> 非官方工具提示：在官方服务条款下，任何非官方客户端或协议访问均不存在零风险豁免，具体评估与开发守则见 [账号安全与封号风险提示](research/account-ban-risk-notice.md)。
+> 非官方工具提示：在官方服务条款下，任何非官方客户端或协议访问均不存在零风险豁免，具体评估与开发守则见 [账号安全与封号风险提示](Research/account-ban-risk-notice.md)。
 
 ## 产品范围
 
@@ -37,5 +37,5 @@
 - [总体架构](architecture.md)
 - [桌面应用界面与素材](desktop-ui.md)
 - [技术细节与验证入口](technical-details.md)
-- [调研与风险记录索引](research/README.md)
+- [调研与风险记录索引](Research/README.md)
 - [项目说明（README）](../README.md)

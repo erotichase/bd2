@@ -8,11 +8,11 @@
 | --- | --- |
 | Swift | Swift 5.9+，目标平台 macOS 13+（`arm64`），4 空格缩进，遵守现有 `Sendable` 与 `@MainActor` 隔离约束 |
 | Objective-C / Objective-C++ | `-fobjc-arc`；`.mm` 文件使用 `-std=c++17` |
-| C# | .NET 10；`native/Retarget/` 依赖 `Mono.Cecil`（`0.11.6`），游戏侧托管补丁经 Roslyn `csc.dll` 编译 |
+| C# | .NET 10；`Native/Retarget/` 依赖 `Mono.Cecil`（`0.11.6`），游戏侧托管补丁经 Roslyn `csc.dll` 编译 |
 | Python | Python 3.12+，可用 `ruff` 检查；涉及 `UnityPy`／`protobuf`／`PyInstaller` 时使用 `.build/native-python/bin/python` 或环境变量 `PYTHON` |
 | Bash | 脚本统一开启 `set -euo pipefail` |
 
-重建 `BD2Game.app` 所需的外部 Unity 2022.3.62f2、`vkd3d-compiler`、`spirv-cross` 与原生插件路径约定见 [macOS 原生移植与实测记录](../anylize/macos/README.md#本机重建与回归)。
+重建 `BD2Game.app` 所需的外部 Unity 2022.3.62f2、`vkd3d-compiler`、`spirv-cross` 与原生插件路径约定见 [macOS 原生移植与实测记录](../Analysis/macOS/README.md#本机重建与回归)。
 
 ## 认证与防顶号
 
@@ -80,7 +80,7 @@ sequenceDiagram
 | **先启动游戏，再打开／刷新 Dashboard** | 检测到 `BD2Game.app` 在线时默认只加载本地快照；点击手动「同步」时弹出二次确认，支持仅看缓存或强制同步。 |
 | **游戏运行中兑换 CDK** | 直连官方公开兑换接口（`POST .../prod/coupon`），仅需昵称与 CDK，不触发 `LoginUser`，零顶号风险。 |
 | **游戏内切号或登出** | Launcher 与 Dashboard 在激活或游戏退出时比对 `local.bd2.game` 的 `neon_access_token` 指纹，检测到变化后自动回流同步 `SharedTokenStore` 选中态。 |
-| **切号与重置缓存分离** | 切换账号通过 `GamePreferenceBridge` 原子覆写 `local.bd2.game`（要求游戏未运行）；彻底清理登录态、Keychain 与 WebKit Cookie 由 `native/BD2ResetLogin.mm` 执行。 |
+| **切号与重置缓存分离** | 切换账号通过 `GamePreferenceBridge` 原子覆写 `local.bd2.game`（要求游戏未运行）；彻底清理登录态、Keychain 与 WebKit Cookie 由 `Native/BD2ResetLogin.mm` 执行。 |
 
 ## 本地存储与并发锁
 
@@ -97,7 +97,7 @@ sequenceDiagram
 | `Snapshots/<ownerIndex>/gacha_history.sqlite` | 按 `logTime + gachaGroupId + gachaId` 主键去重 | 抽卡流水永久归档 |
 | `Cache/` | 本机缓存目录 | `common_v1` 解密表缓存与 `extract_assets.py` 解包图标缓存 |
 | `MetalCache/<PC构建号>/current` | 原子切换目录（附 `report.json`） | 启动前预处理生成的 Metal 着色器生成代 |
-| `MacUpdates/current/` | `renamex_np` 原子发布（附 `release.json`） | `scripts/bd2.py publish` 发布的原生游戏热更目录 |
+| `MacUpdates/current/` | `renamex_np` 原子发布（附 `release.json`） | `Scripts/bd2.py publish` 发布的原生游戏热更目录 |
 
 ## 只读协议与静态表
 
@@ -110,30 +110,30 @@ sequenceDiagram
 
 ## 原生移植、窗口与帧率
 
-- **窗口几何与系统集成**：`native/Retarget/Program.cs` 定位原版 `AppManager` 窗口初始化序列并改写为调用 `native/BD2Platform.m`；保持绿色按钮全屏与系统「填充」尺寸恢复。
-- **按需帧率控制**：`native/BD2Presentation.m` 监听焦点、可见／遮挡状态、低电量、温控与屏幕刷新率并回调 `native/BD2FramePacing.cs` 动态调整 `Application.targetFrameRate` 与 `OnDemandRendering.renderFrameInterval`。
-- **网页登录**：`native/BD2WebKit.m` 与 `native/BD2WebKit.cs` 按窗口坐标同步嵌入 `WKWebView`，将 `neo://` 回调原样回传登录视图。
+- **窗口几何与系统集成**：`Native/Retarget/Program.cs` 定位原版 `AppManager` 窗口初始化序列并改写为调用 `Native/BD2Platform.m`；保持绿色按钮全屏与系统「填充」尺寸恢复。
+- **按需帧率控制**：`Native/BD2Presentation.m` 监听焦点、可见／遮挡状态、低电量、温控与屏幕刷新率并回调 `Native/BD2FramePacing.cs` 动态调整 `Application.targetFrameRate` 与 `OnDemandRendering.renderFrameInterval`。
+- **网页登录**：`Native/BD2WebKit.m` 与 `Native/BD2WebKit.cs` 按窗口坐标同步嵌入 `WKWebView`，将 `neo://` 回调原样回传登录视图。
 
-详细实现与 M4 实测数据见 [macOS 原生移植与实测记录](../anylize/macos/README.md)。
+详细实现与 M4 实测数据见 [macOS 原生移植与实测记录](../Analysis/macOS/README.md)。
 
 ## 热更新目录与着色器预处理
 
-- **目录与资源校验**：`native/resource_catalog.py` 与 `native/resource_download.py` 解析官方 Addressables `catalog_alpha.json`／hash 文件，按校验结果复用或下载更新包。
-- **离线 Metal 转换**：`native/metal_shaders.py`、`native/shader_inventory.py` 与 `native/preprocess_shaders.py`（通过 `./scripts/bd2.py build-launcher` 打包进 `BD2Launcher.app/Contents/Helpers/MetalPrep/`）将新增或变更 DXBC 着色器经 SPIR-V 与 MSL 转为 Metal 程序。
-- **本地与更新资源桥**：`native/BD2LocalBundles.cs` 与 `BD2Platform.m` 的 `BD2MetalGenerationPath` 统一随包资源、外部 `MetalCache` 与热更新目录的缓存键，确保重载返回同一资源包实例。
+- **目录与资源校验**：`Native/resource_catalog.py` 与 `Native/resource_download.py` 解析官方 Addressables `catalog_alpha.json`／hash 文件，按校验结果复用或下载更新包。
+- **离线 Metal 转换**：`Native/metal_shaders.py`、`Native/shader_inventory.py` 与 `Native/preprocess_shaders.py`（通过 `./Scripts/bd2.py build-launcher` 打包进 `BD2Launcher.app/Contents/Helpers/MetalPrep/`）将新增或变更 DXBC 着色器经 SPIR-V 与 MSL 转为 Metal 程序。
+- **本地与更新资源桥**：`Native/BD2LocalBundles.cs` 与 `BD2Platform.m` 的 `BD2MetalGenerationPath` 统一随包资源、外部 `MetalCache` 与热更新目录的缓存键，确保重载返回同一资源包实例。
 
 ## 构建与发布
 
 ```sh
-./scripts/bd2.py build-launcher     # 构建并签名 Apple 芯片版 dist/BD2Launcher.app
-./scripts/bd2.py build-dashboard    # 构建并签名 Apple 芯片版 dist/BD2Dashboard.app
-./scripts/bd2.py build-game         # 从独立 PC 游戏数据构建并签名 dist/BD2Game.app
-./scripts/bd2.py publish            # 校验并原子发布到 ~/Library/Application Support/BD2Starter/MacUpdates/current/
-./scripts/install.sh [all|launcher|dashboard|game] [--no-build]  # 安装到 /Applications（支持 INSTALL_DIR）
+./Scripts/bd2.py build-launcher     # 构建并签名 Apple 芯片版 dist/BD2Launcher.app
+./Scripts/bd2.py build-dashboard    # 构建并签名 Apple 芯片版 dist/BD2Dashboard.app
+./Scripts/bd2.py build-game         # 从独立 PC 游戏数据构建并签名 dist/BD2Game.app
+./Scripts/bd2.py publish            # 校验并原子发布到 ~/Library/Application Support/BD2Starter/MacUpdates/current/
+./Scripts/install.sh [all|launcher|dashboard|game] [--no-build]  # 安装到 /Applications（支持 INSTALL_DIR）
 ```
 
 - 打包产物须通过 `codesign --verify --deep --strict` 校验。
-- 同一 PC 构建仅修改 Mac 移植实现时，递增 `native/Info.plist` 中的 `BD2PortRevision` 后重新运行 `./scripts/bd2.py publish`。
+- 同一 PC 构建仅修改 Mac 移植实现时，递增 `Native/Info.plist` 中的 `BD2PortRevision` 后重新运行 `./Scripts/bd2.py publish`。
 
 ## 核心与认证验证
 
@@ -150,7 +150,7 @@ swift run BD2Checks --live-sync     # 仅测试账号：实测 Neon/游戏服只
 ./Tests/NativeWebKit/run.sh                                                      # 断网沙盒 WebKit 回调与缩放验证
 .build/native-python/bin/python -m unittest discover -s Tests/NativePort -p 'check_*.py'        # 资源目录与下载单测
 python3 -m unittest discover -s Tests/NativePerformance -p 'check_*.py'         # 帧率结果解析单测
-./scripts/bd2.py check-update                                                    # 断网沙盒验证 Addressables 目录切换与着色器资源
+./Scripts/bd2.py check-update                                                    # 断网沙盒验证 Addressables 目录切换与着色器资源
 ./Tests/NativePort/check-publish-rollback.sh                                     # 验证重复发布去重与异常包回滚保护
-./scripts/bd2.py check-perf dist/BD2Game.app <输出目录> [states|minimized|rates]  # 断网沙盒实测窗口状态、最小化及 30/60/120 档帧率
+./Scripts/bd2.py check-perf dist/BD2Game.app <输出目录> [states|minimized|rates]  # 断网沙盒实测窗口状态、最小化及 30/60/120 档帧率
 ```

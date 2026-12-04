@@ -109,8 +109,8 @@ def build_metal_helper(contents: Path) -> None:
             "--workpath", work / "work", "--distpath", work / "dist", "--specpath", work,
             "--hidden-import", "google._upb._message", "--collect-data", "UnityPy",
             "--collect-data", "archspec", "--hidden-import", "fsspec.implementations.local",
-            "--add-data", f"{ROOT / 'native/metal_shaders.py'}:.",
-            ROOT / "native/preprocess_shaders.py",
+            "--add-data", f"{ROOT / 'Native/metal_shaders.py'}:.",
+            ROOT / "Native/preprocess_shaders.py",
         ])
         payload = work / "dist/preprocess-shaders"
         run(["install", "-m", "755", vkd, payload / "vkd3d-compiler"])
@@ -177,7 +177,7 @@ def build_asset_helper(contents: Path) -> None:
             "--collect-data", "UnityPy", "--collect-data", "archspec",
             "--hidden-import", "PIL", "--hidden-import", "texture2ddecoder",
             "--hidden-import", "fsspec.implementations.local",
-            ROOT / "native/extract_assets.py",
+            ROOT / "Native/extract_assets.py",
         ])
         binary = work / "dist/extract-assets/extract-assets"
         runtime = work / "dist/extract-assets/_runtime"
@@ -222,7 +222,7 @@ def build_game(source_game_arg=None, output_dir=None) -> Path:
     unity = Path(os.environ.get("UNITY_CONTENTS") or (tools_dir / "unity"))
     if not unity.is_dir():
         unity = Path("/Applications/Unity/Hub/Editor/2022.3.62f2/Unity.app/Contents")
-    target_build = str(plistlib.loads((ROOT / "native/Info.plist").read_bytes())["CFBundleVersion"])
+    target_build = str(plistlib.loads((ROOT / "Native/Info.plist").read_bytes())["CFBundleVersion"])
     if source_game_arg is None:
         source_game = Path.home() / "Library/Application Support/BD2Starter/Game"
         receipt = source_game / ".bd2-receipt.json"
@@ -286,7 +286,7 @@ def build_game(source_game_arg=None, output_dir=None) -> Path:
         shutil.copy2(source_game / "launcher.settings", contents / "Resources/launcher.settings")
         shutil.copy2(source_game / "launcher.settings", contents / "MacOS/launcher.settings")
         shutil.copy2(ROOT / "Resources/AppIcon.icns", contents / "Resources/AppIcon.icns")
-        shutil.copy2(ROOT / "native/Info.plist", contents / "Info.plist")
+        shutil.copy2(ROOT / "Native/Info.plist", contents / "Info.plist")
 
         managed_dest = contents / "Resources/Data/Managed"
         for dll in managed_dest.glob("*.dll"):
@@ -311,17 +311,17 @@ def build_game(source_game_arg=None, output_dir=None) -> Path:
         ]
         run([
             "clang", *plugin_flags, "-install_name", "@rpath/libBD2Platform.dylib", "-framework", "CoreGraphics",
-            ROOT / "native/BD2Platform.m", ROOT / "native/BD2Presentation.m",
+            ROOT / "Native/BD2Platform.m", ROOT / "Native/BD2Presentation.m",
             "-o", contents / "Plugins/libBD2Platform.dylib",
         ])
         run([
             "clang", *plugin_flags, "-install_name", "@rpath/libBD2WebKit.dylib", "-framework", "WebKit",
-            ROOT / "native/BD2WebKit.m", "-o", contents / "Plugins/libBD2WebKit.dylib",
+            ROOT / "Native/BD2WebKit.m", "-o", contents / "Plugins/libBD2WebKit.dylib",
         ])
         run([
             "clang++", "-O2", "-std=c++17", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc",
             "-framework", "AppKit", "-framework", "Security", "-framework", "WebKit",
-            ROOT / "native/BD2ResetLogin.mm", "-o", contents / "MacOS/BD2ResetLogin",
+            ROOT / "Native/BD2ResetLogin.mm", "-o", contents / "MacOS/BD2ResetLogin",
         ])
         run(["codesign", "--force", "--sign", "-", contents / "MacOS/BD2ResetLogin"])
 
@@ -329,10 +329,10 @@ def build_game(source_game_arg=None, output_dir=None) -> Path:
             data / "Managed",
             managed_dest / "BD2MacOS.dll",
             ("UnityEngine.AssetBundleModule", "Unity.ResourceManager", "Vuplex.WebView"),
-            (ROOT / "native/BD2WebKit.cs", ROOT / "native/BD2LocalBundles.cs", ROOT / "native/BD2FramePacing.cs"),
+            (ROOT / "Native/BD2WebKit.cs", ROOT / "Native/BD2LocalBundles.cs", ROOT / "Native/BD2FramePacing.cs"),
         )
         run([
-            "dotnet", "run", "--project", ROOT / "native/Retarget/Retarget.csproj", "-c", "Release", "--",
+            "dotnet", "run", "--project", ROOT / "Native/Retarget/Retarget.csproj", "-c", "Release", "--",
             data / "Managed", managed_dest,
         ])
 
@@ -341,11 +341,11 @@ def build_game(source_game_arg=None, output_dir=None) -> Path:
             Path.home() / "Library/Application Support/local.bd2.game/com.unity.addressables/catalog_alpha.json"
         )
         run([
-            python, ROOT / "native/metal_shaders.py", data, contents / "Resources/Data",
+            python, ROOT / "Native/metal_shaders.py", data, contents / "Resources/Data",
             "--startup", "--vkd", vkd, "--cross", cross, "--cache", ROOT / ".build/bd2-metal",
         ])
         run([
-            python, ROOT / "native/prepare_data.py", data, contents / "Resources/Data",
+            python, ROOT / "Native/prepare_data.py", data, contents / "Resources/Data",
             "--vkd", vkd, "--cross", cross, "--shader-cache", ROOT / ".build/bd2-metal",
             "--download-cache", download_cache, "--update-catalog", update_catalog,
         ])
@@ -402,7 +402,7 @@ def check_update(
         shutil.copy2(catalog, work / "catalog_alpha.json")
 
         compile_managed(managed, managed / f"{probe}.dll", dlls, [ROOT / "Tests/NativePort" / f"{probe}.cs"])
-        run([sys.executable, ROOT / "native/assembly_manifest.py", data, probe, "Run", "--only-hook"])
+        run([sys.executable, ROOT / "Native/assembly_manifest.py", data, probe, "Run", "--only-hook"])
 
         if any(obj.type.name in {"GameObject", "MonoBehaviour"} for obj in UnityPy.load(str(data / "level1")).objects):
             raise ValueError("当前版本的 level1 不是空场景")
@@ -534,7 +534,7 @@ def cmd_check_update(args) -> None:
 
 def cmd_publish(args) -> None:
     ensure_native_python()
-    sys.path.insert(0, str(ROOT / "native"))
+    sys.path.insert(0, str(ROOT / "Native"))
     import UnityPy
     from UnityPy.streams import EndianBinaryReader
     from preprocess_shaders import BundleChecksum, require_builtin_shader
@@ -789,7 +789,7 @@ def cmd_check_perf(args) -> None:
         ("UnityEngine.UIModule", "UnityEngine.UI", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"),
         (ROOT / "Tests/NativePerformance/TitleFrameProbe.cs", ROOT / "Tests/NativePerformance/GameRateChecks.cs"),
     )
-    run([sys.executable, ROOT / "native/assembly_manifest.py", data, "TitleFrameProbe", "Install"])
+    run([sys.executable, ROOT / "Native/assembly_manifest.py", data, "TitleFrameProbe", "Install"])
     run(["codesign", "--force", "--sign", "-", app])
     run(["codesign", "--verify", "--deep", "--strict", app])
     run([
