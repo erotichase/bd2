@@ -1,4 +1,5 @@
 import AppKit
+import BD2Account
 import SwiftUI
 
 @main
@@ -29,14 +30,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApp.mainMenu = menu
 
         let view = NSHostingView(rootView: LauncherView(model: model))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 164),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 280),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
         window.title = "BD2 Launcher"
         window.contentView = view
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
         self.window = window
+        model.presentationWindow = window
+
         let events = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             events.addObserver(self, selector: #selector(runningApplicationChanged(_:)), name: name, object: nil)
@@ -52,10 +59,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func runningApplicationChanged(_ event: Notification) {
         if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-           app.bundleIdentifier == "local.bd2.game" { model.updateRunning() }
+           app.bundleIdentifier == GamePreferenceBridge.gameBundleId {
+            model.updateRunning()
+            model.refreshAccountState()
+        }
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { model.refreshLocal() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshLocal()
+        model.refreshAccountState()
+    }
 
     private func show() {
         window?.makeKeyAndOrderFront(nil)

@@ -1,4 +1,6 @@
 import AppKit
+import AuthenticationServices
+import BD2Account
 import BD2Core
 import SwiftUI
 import UniformTypeIdentifiers
@@ -40,6 +42,15 @@ struct GamePreparationProgress {
 }
 
 @MainActor
+private final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
+    weak var window: NSWindow?
+    init(window: NSWindow?) { self.window = window }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        window ?? NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor()
+    }
+}
+
+@MainActor
 final class LauncherModel: ObservableObject {
     @AppStorage("showFPS") var showFPS = false
     @Published private(set) var game: NativeGame?
@@ -56,6 +67,20 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var catalogError: String?
     @Published private(set) var nativeError: String?
 
+    // 统一认证与 Token 复用状态
+    @Published private(set) var activeAccount: SavedAccount?
+    @Published private(set) var savedAccounts: [SavedAccount] = []
+    @Published var skippedLogin = false
+    @Published var showingAddAccount = false
+    @Published var showEmailLogin = false
+    @Published var emailInput = ""
+    @Published var emailCodeInput = ""
+    @Published private(set) var emailCodeSent = false
+    @Published private(set) var authBusy = false
+    @Published private(set) var authError: String?
+    @Published private(set) var authNotice: String?
+    weak var presentationWindow: NSWindow?
+
     private var gameTask: Task<Void, Never>?
     private var launchAfterCheck = false
     @Published private(set) var preparationProgress: GamePreparationProgress?
@@ -65,17 +90,24 @@ final class LauncherModel: ObservableObject {
     private let updates = GameLibrary().root.appendingPathComponent("MacUpdates", isDirectory: true)
     private var gameURL: URL
 
+    private let tokenStore = SharedTokenStore()
+    private let authClient = NeonAuthClient()
+    private var activeWebSession: ASWebAuthenticationSession?
+    private var activeContextProvider: WebAuthContextProvider?
+
     init() {
         gameURL = UserDefaults.standard.url(forKey: "nativeGameLocation") ??
             Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("BD2Game.app", isDirectory: true)
         officialBuild = UserDefaults.standard.string(forKey: "lastOfficialPCBuild")
         refreshLocal()
+        refreshAccountState()
     }
 
     var status: NativeLaunchStatus {
         NativeLaunchStatus.resolve(installed: game, available: nativeRelease, official: officialBuild,
                                    requiredVersion: officialVersion)
     }
+
     var primaryAction: LauncherAction {
         if let operation { return operation }
         if gameRunning { return .resume }
@@ -89,6 +121,215 @@ final class LauncherModel: ObservableObject {
         case .missing: return .choose
         }
     }
+
+    var shouldShowLoginPanel: Bool {
+        showingAddAccount || (activeAccount == nil && !skippedLogin)
+    }
+
+    // MARK: - Unified Auth & Token Reuse
+
+    func refreshAccountState() {
+        do {
+            _ = try tokenStore.importFromGameIfNeeded()
+            let vault = try tokenStore.load()
+            savedAccounts = vault.accounts
+            activeAccount = vault.activeAccount
+            if activeAccount != nil {
+                showingAddAccount = false
+                skippedLogin = false
+            }
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func signInWithOAuth(provider: NeonOAuthProvider) {
+        guard !authBusy else { return }
+        guard let targetGameURL = game?.url ?? GamePreferenceBridge.findInstalledGameURL() else {
+            authError = "请先安装或选择 BD2Game.app，以便读取官方登录配置。"
+            return
+        }
+        authBusy = true
+        authError = nil
+        authNotice = nil
+
+        Task {
+            do {
+                let config = try NeonConfig.load(fromGameApp: targetGameURL)
+                let challenge = try await authClient.startWebLogin(provider: provider, config: config)
+                let callbackURL = try await runWebAuthSession(authorizeURL: challenge.authorizeURL)
+                let udid = GamePreferenceBridge.readGameSession()?.udid ?? UUID().uuidString.lowercased()
+                let session = try await authClient.completeWebLogin(
+                    callbackURL: callbackURL,
+                    challenge: challenge,
+                    udid: udid,
+                    config: config
+                )
+                let saved = try tokenStore.saveAndActivate(session, syncToGame: !gameProfileInUse)
+                refreshAccountState()
+                showingAddAccount = false
+                authNotice = gameProfileInUse
+                    ? "已登录 \(saved.displayName)（游戏运行中，将于下次启动游戏时自动生效）。"
+                    : "已登录 \(saved.displayName)，进入 Dashboard 或启动游戏将直接复用该 Token。"
+            } catch let err as ASWebAuthenticationSessionError where err.code == .canceledLogin {
+                authError = "已取消 \(provider.displayName) 登录。"
+            } catch {
+                authError = error.localizedDescription
+            }
+            authBusy = false
+        }
+    }
+
+    func sendEmailCode() {
+        guard !authBusy else { return }
+        guard let targetGameURL = game?.url ?? GamePreferenceBridge.findInstalledGameURL() else {
+            authError = "请先安装或选择 BD2Game.app，以便读取官方登录配置。"
+            return
+        }
+        authBusy = true
+        authError = nil
+        authNotice = nil
+
+        Task {
+            do {
+                let config = try NeonConfig.load(fromGameApp: targetGameURL)
+                try await authClient.sendEmailCode(email: emailInput, config: config)
+                emailCodeSent = true
+                authNotice = "验证码已发送至 \(emailInput)，请查收邮件。"
+            } catch {
+                authError = error.localizedDescription
+            }
+            authBusy = false
+        }
+    }
+
+    func verifyEmailLogin() {
+        guard !authBusy else { return }
+        guard let targetGameURL = game?.url ?? GamePreferenceBridge.findInstalledGameURL() else {
+            authError = "请先安装或选择 BD2Game.app，以便读取官方登录配置。"
+            return
+        }
+        authBusy = true
+        authError = nil
+        authNotice = nil
+
+        Task {
+            do {
+                let config = try NeonConfig.load(fromGameApp: targetGameURL)
+                let udid = GamePreferenceBridge.readGameSession()?.udid ?? UUID().uuidString.lowercased()
+                let session = try await authClient.loginWithEmailCode(
+                    email: emailInput,
+                    code: emailCodeInput,
+                    udid: udid,
+                    config: config
+                )
+                let saved = try tokenStore.saveAndActivate(session, syncToGame: !gameProfileInUse)
+                emailCodeInput = ""
+                emailCodeSent = false
+                showEmailLogin = false
+                showingAddAccount = false
+                refreshAccountState()
+                authNotice = gameProfileInUse
+                    ? "已登录 \(saved.displayName)（游戏运行中，将于下次启动游戏时自动生效）。"
+                    : "已登录 \(saved.displayName)，进入 Dashboard 或启动游戏将直接复用该 Token。"
+            } catch {
+                authError = error.localizedDescription
+            }
+            authBusy = false
+        }
+    }
+
+    func switchAccount(id: String) {
+        updateRunning()
+        guard !gameProfileInUse else {
+            authError = "请先退出正在运行的游戏，再切换账号。"
+            return
+        }
+        do {
+            let next = try tokenStore.switchActiveAccount(id: id, syncToGame: true)
+            activeAccount = next
+            showingAddAccount = false
+            authError = nil
+            authNotice = "已切换为 \(next.displayName)，启动游戏与 Dashboard 将共用该账号。"
+            refreshAccountState()
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func signOutAccount(removeFromVault: Bool) {
+        updateRunning()
+        guard !gameProfileInUse else {
+            authError = "请先退出正在运行的游戏，再退出当前账号。"
+            return
+        }
+        do {
+            try tokenStore.signOutActiveAccount(removeFromVault: removeFromVault, clearGame: true)
+            activeAccount = nil
+            skippedLogin = false
+            showingAddAccount = false
+            authError = nil
+            authNotice = removeFromVault ? "已移除该账号并清除自动登录。" : "已退出当前账号，保留本地列表以便快速切回。"
+            refreshAccountState()
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func openDashboard() {
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "local.bd2.dashboard")
+            .first(where: { !$0.isTerminated }) {
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        guard let url = GamePreferenceBridge.findAppURL(named: "BD2Dashboard") else {
+            nativeError = "未找到 BD2Dashboard.app。请先运行 ./scripts/bd2.py build-dashboard 或安装完整套件。"
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.allowsRunningApplicationSubstitution = false
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] _, err in
+            if let err {
+                Task { @MainActor in
+                    self?.nativeError = "无法打开 BD2Dashboard.app：\(err.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func runWebAuthSession(authorizeURL: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let provider = WebAuthContextProvider(window: presentationWindow)
+            let session = ASWebAuthenticationSession(
+                url: authorizeURL,
+                callbackURLScheme: "neo"
+            ) { [weak self] callbackURL, error in
+                Task { @MainActor in
+                    self?.activeWebSession = nil
+                    self?.activeContextProvider = nil
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let callbackURL {
+                        continuation.resume(returning: callbackURL)
+                    } else {
+                        continuation.resume(throwing: LauncherError("登录未返回有效回调地址。"))
+                    }
+                }
+            }
+            session.presentationContextProvider = provider
+            session.prefersEphemeralWebBrowserSession = false
+            self.activeContextProvider = provider
+            self.activeWebSession = session
+            guard session.start() else {
+                self.activeWebSession = nil
+                self.activeContextProvider = nil
+                continuation.resume(throwing: LauncherError("无法启动系统授权浏览器会话。"))
+                return
+            }
+        }
+    }
+
+    // MARK: - Game Management
 
     func refreshLocal() {
         guard !workingOnGame else { return }
@@ -127,7 +368,6 @@ final class LauncherModel: ObservableObject {
         return game.supportsLoginReset ? nil : "请先更新游戏，再重置缓存。"
     }
 
-    // 所有游戏副本共用登录资料，跨启动器串行处理启动、换版和重置。
     private func lockGameOperation() throws -> FileHandle {
         let root = GameLibrary().root
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -155,12 +395,14 @@ final class LauncherModel: ObservableObject {
                 updateRunning()
                 guard !gameProfileInUse else { throw LauncherError("请先退出游戏，再重置缓存。") }
                 try await Task.detached(priority: .userInitiated) { try game.resetLogin() }.value
+                try? tokenStore.signOutActiveAccount(removeFromVault: false, clearGame: false)
             } catch { failure = error.localizedDescription }
             operation = nil
             gameTask = nil
             refreshLocal()
+            refreshAccountState()
             if let failure { nativeError = failure }
-            else { resetNotice = "登录缓存已重置，下次启动需要重新登录。" }
+            else { resetNotice = "登录缓存已重置，下次启动需要重新登录（已保存账号可在上方快捷切回）。" }
         }
     }
 
@@ -171,6 +413,7 @@ final class LauncherModel: ObservableObject {
         launchAfterCheck = launchAfterCheck || launchIfReady
         guard !checking else { return }
         refreshLocal()
+        refreshAccountState()
         checking = true
         catalogError = nil
         let reportedVersion = versionToCheck
@@ -255,20 +498,21 @@ final class LauncherModel: ObservableObject {
         resetNotice = nil
         gameTask = Task {
             var failure: String?
-            var openedGame = false
             defer {
                 operation = nil
                 preparationProgress = nil
                 gameTask = nil
-                if openedGame && !Task.isCancelled {
-                    NSApp.terminate(nil)
+                if !Task.isCancelled && ((requestedUpdate && failure == nil) || launchError != nil) {
+                    refresh()
                 } else {
-                    if !Task.isCancelled && ((requestedUpdate && failure == nil) || launchError != nil) { refresh() }
-                    else { refreshLocal() }
-                    if let failure { nativeError = failure }
+                    refreshLocal()
                 }
+                if let failure { nativeError = failure }
             }
             do {
+                if !requestedUpdate, action == .launch {
+                    try tokenStore.ensureGameSyncedWithActiveAccount()
+                }
                 let lock = action == .resume ? nil : try lockGameOperation()
                 defer { try? lock?.close() }
                 if requestedUpdate, let candidate {
@@ -279,7 +523,7 @@ final class LauncherModel: ObservableObject {
                 let target = try NativeGame.read(at: destination)
                 guard target == game else { return }
                 if let running = Self.runningGame(at: destination) {
-                    openedGame = running.activate(options: [.activateAllWindows])
+                    _ = running.activate(options: [.activateAllWindows])
                     return
                 }
                 guard action == .launch else { return }
@@ -293,7 +537,7 @@ final class LauncherModel: ObservableObject {
                     ? ["MTL_HUD_ENABLED": "1", "MTL_HUD_ELEMENTS": "fps"]
                     : ["MTL_HUD_ENABLED": "0"]
                 _ = try await NSWorkspace.shared.openApplication(at: target.url, configuration: configuration)
-                openedGame = true
+                updateRunning()
             } catch is CancellationError {
             } catch {
                 if !requestedUpdate { launchError = error.localizedDescription }
@@ -329,7 +573,6 @@ final class LauncherModel: ObservableObject {
             try? log.close()
         }
         try process.run()
-        // 单独等待子进程，与标准输出读取并行。大批进度行不会阻塞子进程退出。
         async let exitStatus = Self.waitForExit(process)
         do {
             for try await line in pipe.fileHandleForReading.bytes.lines {

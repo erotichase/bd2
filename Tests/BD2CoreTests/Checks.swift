@@ -21,6 +21,9 @@ enum Checks {
             print("通过：游戏包校验、解包与失败处理")
             try await NativeGameTests.run()
             print("通过：Mac 发布清单、离线安装、取消换版和签名校验")
+            try await AccountTests.run()
+            print("通过：AES 加解密、Protobuf 编解码、共享 Token 仓库与抽卡 SQLite 归档")
+            if CommandLine.arguments.contains("--live-sync") { try await AccountTests.checkLiveSync() }
             if CommandLine.arguments.contains("--official") { try await checkOfficialInstall() }
         } catch {
             FileHandle.standardError.write(Data(("验证失败：" + error.localizedDescription + "\n").utf8))

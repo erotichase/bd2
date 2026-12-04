@@ -154,6 +154,30 @@ def cmd_build_launcher(_args) -> None:
         print(f"已构建 Apple 芯片版启动器 {destination}")
 
 
+def cmd_build_dashboard(_args) -> None:
+    dist_dir = ROOT / "dist"
+    app_name = "BD2Dashboard"
+    destination = dist_dir / f"{app_name}.app"
+    build_options = ["--package-path", str(ROOT), "-c", "release", "--arch", "arm64"]
+    run(["xcrun", "swift", "build", *build_options, "--product", app_name])
+    bin_dir = Path(subprocess.check_output(["xcrun", "swift", "build", *build_options, "--show-bin-path"], text=True).strip())
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".package.", dir=dist_dir) as tmp:
+        bundle = Path(tmp) / f"{app_name}.app"
+        contents = bundle / "Contents"
+        (contents / "MacOS").mkdir(parents=True, exist_ok=True)
+        (contents / "Resources").mkdir(parents=True, exist_ok=True)
+        run(["install", "-m", "755", bin_dir / app_name, contents / "MacOS" / app_name])
+        run(["install", "-m", "644", ROOT / "Resources/DashboardInfo.plist", contents / "Info.plist"])
+        run(["install", "-m", "644", ROOT / "Resources/AppIcon.icns", contents / "Resources/AppIcon.icns"])
+        run(["plutil", "-lint", contents / "Info.plist"])
+        run(["xcrun", "lipo", contents / "MacOS" / app_name, "-verify_arch", "arm64"])
+        run(["codesign", "--force", "--sign", "-", bundle])
+        run(["codesign", "--verify", "--deep", "--strict", "--all-architectures", bundle])
+        publish_directory(bundle, destination)
+        print(f"已构建 Apple 芯片版账号面板 {destination}")
+
+
 def build_game(source_game_arg=None, output_dir=None) -> Path:
     """从独立 PC 渠道的游戏数据构建 Apple 芯片版。运行时不需要构建工具。"""
     tools_dir = ROOT / ".build/native-tools"
@@ -747,6 +771,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_app = subparsers.add_parser("build-launcher", help="构建 Apple 芯片版 BD2Launcher.app（含 MetalPrep 助手）")
     p_app.set_defaults(func=cmd_build_launcher)
+
+    p_dash = subparsers.add_parser("build-dashboard", help="构建 Apple 芯片版独立账号面板 BD2Dashboard.app")
+    p_dash.set_defaults(func=cmd_build_dashboard)
 
     p_game = subparsers.add_parser("build-game", help="从独立 PC 游戏数据构建 Apple 芯片版 BD2Game.app")
     p_game.add_argument("source_game", nargs="?", type=Path, help="已解包的 PC 游戏目录（默认使用启动器库或自动下载）")

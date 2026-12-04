@@ -1,0 +1,177 @@
+import BD2Account
+import SwiftUI
+
+struct GachaView: View {
+    @ObservedObject var model: DashboardModel
+
+    private var filteredLogs: [GachaLogRecord] {
+        let logs = model.archivedGachaLogs
+        let q = model.gachaSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return logs }
+        return logs.filter { log in
+            if String(log.gachaGroupId).contains(q) || String(log.gachaId).contains(q) {
+                return true
+            }
+            if let cat = model.catalog {
+                if cat.gachaGroupName(for: log.gachaGroupId).lowercased().contains(q) { return true }
+                if log.rewards.costumeIds.contains(where: { cat.costumeDisplayName(for: $0).lowercased().contains(q) }) { return true }
+                if log.rewards.equipIds.contains(where: { cat.equipName(for: $0).lowercased().contains(q) }) { return true }
+            }
+            return log.rewards.costumeIds.contains(where: { String($0).contains(q) })
+                || log.rewards.equipIds.contains(where: { String($0).contains(q) })
+        }
+    }
+
+    var body: some View {
+        if let snapshot = model.snapshot, let summary = model.summary {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("服务端累计抽卡统计").font(.headline)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
+                        MetricCard(title: "服装总抽数", value: "\(summary.totalCostumeDraws)")
+                        MetricCard(
+                            title: "5★ 服装",
+                            value: "\(summary.fiveStarCostumeDraws)",
+                            subtitle: String(format: "出金率 %.2f%%", summary.costumeFiveStarRate)
+                        )
+                        MetricCard(
+                            title: "UP 服装",
+                            value: "\(summary.fiveStarPickupCostumeDraws)",
+                            subtitle: String(format: "不歪率 %.1f%%", summary.costumePickupRate)
+                        )
+                        MetricCard(title: "4★ / 3★ 服装", value: "\(summary.fourStarCostumeDraws) / \(summary.threeStarCostumeDraws)")
+                        MetricCard(title: "装备总抽数", value: "\(summary.totalEquipDraws)")
+                        MetricCard(
+                            title: "5★ 专武 / UP",
+                            value: "\(summary.fiveStarEquip4Draws) / \(summary.fiveStarPickupEquip4Draws)"
+                        )
+                    }
+
+                    if !snapshot.gachaUsers.isEmpty {
+                        Text("当前卡池进度与点数").font(.headline)
+                        VStack(spacing: 6) {
+                            ForEach(snapshot.gachaUsers) { pool in
+                                HStack {
+                                    Text(model.catalog?.gachaGroupName(for: pool.groupId) ?? "卡池组 #\(pool.groupId)")
+                                        .font(.callout.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("#\(pool.groupId)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                    Spacer()
+                                    Text("累计 \(pool.totalBuyCount) 抽")
+                                        .font(.callout)
+                                        .monospacedDigit()
+                                    Text("点数 \(pool.point)")
+                                        .font(.callout)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 90, alignment: .trailing)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Text("本地 SQLite 永久抽卡归档（共 \(model.totalArchivedGachaBatches) 条记录）")
+                            .font(.headline)
+                        Spacer()
+                        TextField("搜索卡池、服装或装备名称…", text: $model.gachaSearchText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+
+                    if filteredLogs.isEmpty {
+                        Text("暂无匹配的抽卡流水记录。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 12)
+                    } else {
+                        LazyVStack(spacing: 6) {
+                            ForEach(filteredLogs) { log in
+                                HStack(alignment: .top, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(Self.formatUnixMillis(log.logTime))
+                                            .font(.caption)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                        Text(model.catalog?.gachaGroupName(for: log.gachaGroupId) ?? "卡池 #\(log.gachaGroupId)")
+                                            .font(.callout.weight(.medium))
+                                            .lineLimit(1)
+                                        Text("\(log.gachaCount) 连 · 卡池 #\(log.gachaGroupId)")
+                                            .font(.caption2)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(width: 230, alignment: .leading)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(rewardSummaryText(log.rewards))
+                                            .font(.callout)
+                                            .lineLimit(3)
+                                        Text("批次 #\(log.gachaId) · 获得点数 +\(log.getPoint)")
+                                            .font(.caption2)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                            }
+                        }
+                    }
+                }
+                .padding(24)
+            }
+        } else {
+            EmptySnapshotPrompt(
+                title: "尚未同步抽卡数据",
+                message: "首次同步后，抽卡流水会自动写入本地 SQLite 数据库永久保存，不再受服务端窗口限制。",
+                onSync: model.requestSync
+            )
+        }
+    }
+
+    private func rewardSummaryText(_ rewards: GachaRewardSummary) -> String {
+        var parts: [String] = []
+        if !rewards.costumeIds.isEmpty {
+            let names = rewards.costumeIds.map { id in
+                model.catalog?.costumeDisplayName(for: id) ?? "#\(id)"
+            }
+            parts.append("服装: \(names.joined(separator: "、"))")
+        }
+        if !rewards.equipIds.isEmpty {
+            let names = rewards.equipIds.map { id in
+                model.catalog?.equipName(for: id) ?? "#\(id)"
+            }
+            parts.append("装备: \(names.joined(separator: "、"))")
+        }
+        if !rewards.charIds.isEmpty {
+            let names = rewards.charIds.map { id in
+                model.catalog?.charName(forCharId: id) ?? "#\(id)"
+            }
+            parts.append("角色: \(names.joined(separator: "、"))")
+        }
+        if !rewards.itemIds.isEmpty {
+            parts.append("副产物道具(\(rewards.itemIds.count))")
+        }
+        return parts.isEmpty ? "共获得 \(rewards.totalCount) 项" : parts.joined(separator: " | ")
+    }
+
+    private static func formatUnixMillis(_ raw: Int64) -> String {
+        let seconds = raw > 10_000_000_000 ? TimeInterval(raw) / 1000.0 : TimeInterval(raw)
+        return dateFormatter.string(from: Date(timeIntervalSince1970: seconds))
+    }
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+}

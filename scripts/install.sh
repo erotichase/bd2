@@ -9,10 +9,11 @@ active_stage=
 
 usage() {
     cat <<'EOF'
-用法：./scripts/install.sh [all|launcher|game] [--no-build]
+用法：./scripts/install.sh [all|launcher|dashboard|game] [--no-build]
 
-  all         构建并安装 BD2Launcher.app 与 BD2Game.app（默认）
+  all         构建并安装 BD2Launcher.app、BD2Dashboard.app 与 BD2Game.app（默认）
   launcher    仅构建并安装 BD2Launcher.app
+  dashboard   仅构建并安装 BD2Dashboard.app
   game        仅构建并安装 BD2Game.app
   --no-build  跳过构建，直接将 dist/ 下已有产物安装到目标目录
 
@@ -30,7 +31,7 @@ while (( $# )); do
         --no-build)
             no_build=1
             ;;
-        all|launcher|game)
+        all|launcher|dashboard|game)
             if [[ -n "$target" ]]; then
                 echo "只能指定一个安装目标：$target 与 $1" >&2
                 usage >&2
@@ -97,6 +98,9 @@ if (( !no_build )); then
     if [[ "$target" == launcher || "$target" == all ]]; then
         "$root/scripts/bd2.py" build-launcher
     fi
+    if [[ "$target" == dashboard || "$target" == all ]]; then
+        "$root/scripts/bd2.py" build-dashboard
+    fi
     if [[ "$target" == game || "$target" == all ]]; then
         "$root/scripts/bd2.py" build-game
     fi
@@ -104,6 +108,9 @@ fi
 
 if [[ "$target" == launcher || "$target" == all ]]; then
     install_app BD2Launcher.app
+fi
+if [[ "$target" == dashboard || "$target" == all ]]; then
+    install_app BD2Dashboard.app
 fi
 if [[ "$target" == game || "$target" == all ]]; then
     install_app BD2Game.app
