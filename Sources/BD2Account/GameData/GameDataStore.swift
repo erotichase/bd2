@@ -5,6 +5,8 @@ import SQLite3
 public struct CharDesign: Sendable, Equatable {
     public let id: Int
     public let uniqueCharId: Int
+    public let charGrowthId: Int
+    public let defaultCostumeId: Int
     public let name: String
     public let element: Int
     public let grade: Int
@@ -26,16 +28,59 @@ public struct CharDesign: Sendable, Equatable {
     }
 }
 
+public struct CharLevelGrowth: Sendable, Equatable {
+    public let groupId: Int
+    public let level: Int
+    public let hpGrowth: Double
+    public let atkGrowth: Double
+    public let matkGrowth: Double
+    public let critRate: Double
+    public let critDmg: Double
+}
+
+public struct CharLevelKey: Hashable, Sendable {
+    public let groupId: Int
+    public let level: Int
+
+    public init(groupId: Int, level: Int) {
+        self.groupId = groupId
+        self.level = level
+    }
+}
+
 public struct CostumeDesign: Sendable, Equatable {
     public let id: Int
     public let name: String
+    public let connectedDesignId: Int
     public let useUniqueCharId: Int
     public let maxLevel: Int
+}
+
+public struct CostumeDesignArt: Sendable, Equatable {
+    public let id: Int
+    public let costumeId: Int
+    public let faceIconName: String
+    public let iconSpriteName: String
+    public let inventoryIllustName: String
+}
+
+public struct ItemDesign: Sendable, Equatable {
+    public let id: Int
+    public let name: String
+    public let iconSpriteName: String
+}
+
+public struct CurrencyDesign: Sendable, Equatable {
+    public let id: Int
+    public let name: String
+    public let iconLarge: String
+    public let iconSmall: String
 }
 
 public struct EquipDesign: Sendable, Equatable {
     public let id: Int
     public let name: String
+    public let iconSpriteName: String
     public let grade: Int
     public let qualityType: Int
     public let slotType: Int
@@ -135,6 +180,7 @@ public struct PackDesign: Sendable, Equatable {
     public let name: String
     public let packType: Int
     public let isHidden: Bool
+    public let coverSpriteName: String
     public let tierRewards: [[PackRewardItem]]
 
     public var isDiagnosableStoryOrChar: Bool {
@@ -210,7 +256,10 @@ public struct EquipOptionKey: Hashable, Sendable {
 public struct GameDataCatalog: Sendable {
     public let charsById: [Int: CharDesign]
     public let uniqueCharsById: [Int: CharDesign]
+    public let charLevelGrowthByKey: [CharLevelKey: CharLevelGrowth]
     public let costumesById: [Int: CostumeDesign]
+    public let costumeArtsById: [Int: CostumeDesignArt]
+    public let costumeArtsByCostumeId: [Int: CostumeDesignArt]
     public let equipsById: [Int: EquipDesign]
     public let equipOptionsByKey: [EquipOptionKey: EquipOptionDesign]
     public let equipRanksByGroup: [Int: [EquipRankDesign]]
@@ -219,18 +268,27 @@ public struct GameDataCatalog: Sendable {
     public let passesById: [Int: PassDesign]
     public let passLevelsByGroup: [Int: [PassLevelDesign]]
     public let evilCastleFloorsById: [Int: EvilCastleFloorDesign]
-    public let resourceNamesById: [Int: String]
-    public let useItemNamesById: [Int: String]
-    public let foodNamesById: [Int: String]
-    public let questItemNamesById: [Int: String]
+    public let resourcesById: [Int: ItemDesign]
+    public let useItemsById: [Int: ItemDesign]
+    public let foodsById: [Int: ItemDesign]
+    public let questItemsById: [Int: ItemDesign]
+    public let currenciesById: [Int: CurrencyDesign]
     public let titleNamesById: [Int: String]
     public let pictorialTotals: PictorialTotals
     public let towerTotals: TowerTotals
 
+    public var resourceNamesById: [Int: String] { resourcesById.mapValues(\.name) }
+    public var useItemNamesById: [Int: String] { useItemsById.mapValues(\.name) }
+    public var foodNamesById: [Int: String] { foodsById.mapValues(\.name) }
+    public var questItemNamesById: [Int: String] { questItemsById.mapValues(\.name) }
+
     public init(
         charsById: [Int: CharDesign],
         uniqueCharsById: [Int: CharDesign],
+        charLevelGrowthByKey: [CharLevelKey: CharLevelGrowth] = [:],
         costumesById: [Int: CostumeDesign],
+        costumeArtsById: [Int: CostumeDesignArt] = [:],
+        costumeArtsByCostumeId: [Int: CostumeDesignArt] = [:],
         equipsById: [Int: EquipDesign],
         equipOptionsByKey: [EquipOptionKey: EquipOptionDesign],
         equipRanksByGroup: [Int: [EquipRankDesign]],
@@ -239,17 +297,21 @@ public struct GameDataCatalog: Sendable {
         passesById: [Int: PassDesign],
         passLevelsByGroup: [Int: [PassLevelDesign]],
         evilCastleFloorsById: [Int: EvilCastleFloorDesign],
-        resourceNamesById: [Int: String],
-        useItemNamesById: [Int: String],
-        foodNamesById: [Int: String],
-        questItemNamesById: [Int: String],
+        resourcesById: [Int: ItemDesign],
+        useItemsById: [Int: ItemDesign],
+        foodsById: [Int: ItemDesign],
+        questItemsById: [Int: ItemDesign],
+        currenciesById: [Int: CurrencyDesign] = [:],
         titleNamesById: [Int: String],
         pictorialTotals: PictorialTotals,
         towerTotals: TowerTotals
     ) {
         self.charsById = charsById
         self.uniqueCharsById = uniqueCharsById
+        self.charLevelGrowthByKey = charLevelGrowthByKey
         self.costumesById = costumesById
+        self.costumeArtsById = costumeArtsById
+        self.costumeArtsByCostumeId = costumeArtsByCostumeId
         self.equipsById = equipsById
         self.equipOptionsByKey = equipOptionsByKey
         self.equipRanksByGroup = equipRanksByGroup
@@ -258,10 +320,11 @@ public struct GameDataCatalog: Sendable {
         self.passesById = passesById
         self.passLevelsByGroup = passLevelsByGroup
         self.evilCastleFloorsById = evilCastleFloorsById
-        self.resourceNamesById = resourceNamesById
-        self.useItemNamesById = useItemNamesById
-        self.foodNamesById = foodNamesById
-        self.questItemNamesById = questItemNamesById
+        self.resourcesById = resourcesById
+        self.useItemsById = useItemsById
+        self.foodsById = foodsById
+        self.questItemsById = questItemsById
+        self.currenciesById = currenciesById
         self.titleNamesById = titleNamesById
         self.pictorialTotals = pictorialTotals
         self.towerTotals = towerTotals
@@ -319,20 +382,104 @@ public struct GameDataCatalog: Sendable {
         case 2: return "付费钻石"
         case 3: return "免费钻石"
         case 4: return "金币"
-        case 5: return foodNamesById[id] ?? "料理 #\(id)"
-        case 8: return resourceNamesById[id] ?? "资源 #\(id)"
-        case 13: return questItemNamesById[id] ?? "任务道具 #\(id)"
-        case 14: return useItemNamesById[id] ?? "消耗道具 #\(id)"
+        case 5: return foodsById[id]?.name ?? "料理 #\(id)"
+        case 8: return resourcesById[id]?.name ?? "资源 #\(id)"
+        case 13: return questItemsById[id]?.name ?? "任务道具 #\(id)"
+        case 14: return useItemsById[id]?.name ?? "消耗道具 #\(id)"
         case 16: return "镜中之战勋章"
         case 18: return "恶魔城币"
         case 20: return "抽卡点数"
         case 22: return "希望粉末"
         default:
-            return resourceNamesById[id]
-                ?? useItemNamesById[id]
-                ?? foodNamesById[id]
-                ?? questItemNamesById[id]
+            return resourcesById[id]?.name
+                ?? useItemsById[id]?.name
+                ?? foodsById[id]?.name
+                ?? questItemsById[id]?.name
+                ?? currenciesById[type]?.name
                 ?? "道具 #\(id)"
+        }
+    }
+
+    // MARK: - Sprite Name Helpers
+
+    public func costumeArt(for costumeId: Int) -> CostumeDesignArt? {
+        if let direct = costumeArtsByCostumeId[costumeId] { return direct }
+        if let connectedId = costumesById[costumeId]?.connectedDesignId, connectedId > 0,
+           let art = costumeArtsById[connectedId] {
+            return art
+        }
+        return costumeArtsById[costumeId]
+    }
+
+    public func costumePortraitSprite(for costumeId: Int) -> String? {
+        guard let art = costumeArt(for: costumeId) else { return nil }
+        for cand in [art.inventoryIllustName, art.iconSpriteName, art.faceIconName] where !cand.isEmpty {
+            return cand
+        }
+        return nil
+    }
+
+    public func costumeIconSprite(for costumeId: Int) -> String? {
+        guard let art = costumeArt(for: costumeId) else { return nil }
+        for cand in [art.iconSpriteName, art.inventoryIllustName, art.faceIconName] where !cand.isEmpty {
+            return cand
+        }
+        return nil
+    }
+
+    public func charPortraitSprite(forCharId charId: Int, activeCostumeId: Int = 0) -> String? {
+        if activeCostumeId > 0, let spr = costumePortraitSprite(for: activeCostumeId) {
+            return spr
+        }
+        if let defCostume = charsById[charId]?.defaultCostumeId, defCostume > 0 {
+            return costumePortraitSprite(for: defCostume)
+        }
+        return nil
+    }
+
+    public func equipIconSprite(for equipId: Int) -> String? {
+        let name = equipsById[equipId]?.iconSpriteName ?? ""
+        return name.isEmpty ? nil : name
+    }
+
+    public func currencyIconSprite(forType type: Int) -> String? {
+        guard let cur = currenciesById[type] else { return nil }
+        if !cur.iconLarge.isEmpty { return cur.iconLarge }
+        return cur.iconSmall.isEmpty ? nil : cur.iconSmall
+    }
+
+    public func itemIconSprite(type: Int, id: Int) -> String? {
+        switch type {
+        case 5:
+            return foodsById[id]?.iconSpriteName ?? currencyIconSprite(forType: type)
+        case 8:
+            return resourcesById[id]?.iconSpriteName
+        case 13:
+            return questItemsById[id]?.iconSpriteName
+        case 14:
+            return useItemsById[id]?.iconSpriteName
+        default:
+            return resourcesById[id]?.iconSpriteName
+                ?? useItemsById[id]?.iconSpriteName
+                ?? foodsById[id]?.iconSpriteName
+                ?? questItemsById[id]?.iconSpriteName
+                ?? currencyIconSprite(forType: type)
+        }
+    }
+
+    public func packCoverSprite(for packId: Int) -> String? {
+        let name = packsById[packId]?.coverSpriteName ?? ""
+        return name.isEmpty ? nil : name
+    }
+
+    public func elementIconSprite(for element: Int) -> String? {
+        switch element {
+        case 0: return "elementicon1_1"
+        case 1: return "elementicon2_2"
+        case 2: return "elementicon3_3"
+        case 3: return "elementicon4_4"
+        case 4: return "elementicon5_5"
+        default: return nil
         }
     }
 
@@ -408,7 +555,9 @@ public enum GameDataLoader {
         let localText = try loadTextTable(db, table: "LocalTextTable")
 
         let (charsById, uniqueCharsById) = try loadCharTable(db, nameText: nameText)
+        let charLevelGrowthByKey = try loadCharLevelTable(db)
         let costumesById = try loadCostumeTable(db, nameText: nameText)
+        let (costumeArtsById, costumeArtsByCostumeId) = try loadCostumeDesignTable(db)
         let equipsById = try loadEquipmentTable(db, nameText: nameText)
         let equipOptionsByKey = try loadEquipmentOptionTable(db)
         let equipRanksByGroup = try loadEquipmentRankTable(db)
@@ -418,10 +567,11 @@ public enum GameDataLoader {
         let passLevelsByGroup = try loadPassLevelTable(db)
         let evilCastleFloorsById = try loadEvilCastleTable(db)
 
-        let resourceNames = try loadSimpleItemNames(db, table: "ResourceTable", idField: 4, nameField: 7, nameText: nameText)
-        let useItemNames = try loadSimpleItemNames(db, table: "UseItemTable", idField: 3, nameField: 6, nameText: nameText)
-        let foodNames = try loadSimpleItemNames(db, table: "FoodTable", idField: 7, nameField: 10, nameText: nameText)
-        let questItemNames = try loadSimpleItemNames(db, table: "QuestItemTable", idField: 2, nameField: 5, nameText: nameText)
+        let resourcesById = try loadSimpleItems(db, table: "ResourceTable", idField: 4, nameField: 7, iconField: 3, nameText: nameText)
+        let useItemsById = try loadSimpleItems(db, table: "UseItemTable", idField: 3, nameField: 6, iconField: 2, nameText: nameText)
+        let foodsById = try loadSimpleItems(db, table: "FoodTable", idField: 7, nameField: 10, iconField: 6, nameText: nameText)
+        let questItemsById = try loadSimpleItems(db, table: "QuestItemTable", idField: 2, nameField: 5, iconField: 1, nameText: nameText)
+        let currenciesById = try loadCurrencyTable(db, nameText: nameText)
         let titleNames = try loadTitleTable(db, nameText: nameText, localText: localText)
 
         let pictorialTotals = PictorialTotals(
@@ -440,7 +590,10 @@ public enum GameDataLoader {
         return GameDataCatalog(
             charsById: charsById,
             uniqueCharsById: uniqueCharsById,
+            charLevelGrowthByKey: charLevelGrowthByKey,
             costumesById: costumesById,
+            costumeArtsById: costumeArtsById,
+            costumeArtsByCostumeId: costumeArtsByCostumeId,
             equipsById: equipsById,
             equipOptionsByKey: equipOptionsByKey,
             equipRanksByGroup: equipRanksByGroup,
@@ -449,10 +602,11 @@ public enum GameDataLoader {
             passesById: passesById,
             passLevelsByGroup: passLevelsByGroup,
             evilCastleFloorsById: evilCastleFloorsById,
-            resourceNamesById: resourceNames,
-            useItemNamesById: useItemNames,
-            foodNamesById: foodNames,
-            questItemNamesById: questItemNames,
+            resourcesById: resourcesById,
+            useItemsById: useItemsById,
+            foodsById: foodsById,
+            questItemsById: questItemsById,
+            currenciesById: currenciesById,
             titleNamesById: titleNames,
             pictorialTotals: pictorialTotals,
             towerTotals: towerTotals
@@ -520,13 +674,15 @@ public enum GameDataLoader {
         var byId: [Int: CharDesign] = [:]
         var byUnique: [Int: CharDesign] = [:]
         try forEachProtoRow(db, table: "CharTable") { fields in
-            var id = 0, uniqueId = 0, nameId = 0, element = 0, grade = 0
+            var id = 0, uniqueId = 0, growthId = 0, defaultCostumeId = 0, nameId = 0, element = 0, grade = 0
             var hp = 0.0, atk = 0.0, matk = 0.0, critRate = 0.0, critDmg = 0.0
             for f in fields {
                 switch f.number {
+                case 1: growthId = f.intValue
                 case 2: nameId = f.intValue
                 case 3: critRate = f.doubleValue
                 case 4: critDmg = f.doubleValue
+                case 5: defaultCostumeId = f.intValue
                 case 6: element = f.intValue
                 case 9: grade = f.intValue
                 case 11: hp = f.doubleValue
@@ -541,6 +697,8 @@ public enum GameDataLoader {
             let design = CharDesign(
                 id: id,
                 uniqueCharId: uniqueId,
+                charGrowthId: growthId,
+                defaultCostumeId: defaultCostumeId,
                 name: nameText[nameId] ?? "",
                 element: element,
                 grade: grade,
@@ -558,12 +716,44 @@ public enum GameDataLoader {
         return (byId, byUnique)
     }
 
+    private static func loadCharLevelTable(_ db: OpaquePointer) throws -> [CharLevelKey: CharLevelGrowth] {
+        var map: [CharLevelKey: CharLevelGrowth] = [:]
+        try forEachProtoRow(db, table: "CharLevelTable") { fields in
+            var groupId = 0, level = 0
+            var hp = 0.0, atk = 0.0, matk = 0.0, critRate = 0.0, critDmg = 0.0
+            for f in fields {
+                switch f.number {
+                case 1: critRate = f.doubleValue
+                case 2: critDmg = f.doubleValue
+                case 5: groupId = f.intValue
+                case 6: hp = f.doubleValue
+                case 7: level = f.intValue
+                case 10: matk = f.doubleValue
+                case 12: atk = f.doubleValue
+                default: break
+                }
+            }
+            guard groupId > 0, level > 0 else { return }
+            map[CharLevelKey(groupId: groupId, level: level)] = CharLevelGrowth(
+                groupId: groupId,
+                level: level,
+                hpGrowth: hp,
+                atkGrowth: atk,
+                matkGrowth: matk,
+                critRate: critRate,
+                critDmg: critDmg
+            )
+        }
+        return map
+    }
+
     private static func loadCostumeTable(_ db: OpaquePointer, nameText: [Int: String]) throws -> [Int: CostumeDesign] {
         var map: [Int: CostumeDesign] = [:]
         try forEachProtoRow(db, table: "CostumeTable") { fields in
-            var id = 0, nameId = 0, uniqueCharId = 0, maxLevel = 0
+            var id = 0, nameId = 0, connectedId = 0, uniqueCharId = 0, maxLevel = 0
             for f in fields {
                 switch f.number {
+                case 6: connectedId = f.intValue
                 case 9: nameId = f.intValue
                 case 11: id = f.intValue
                 case 15: maxLevel = f.intValue
@@ -575,6 +765,7 @@ public enum GameDataLoader {
             map[id] = CostumeDesign(
                 id: id,
                 name: nameText[nameId] ?? "",
+                connectedDesignId: connectedId,
                 useUniqueCharId: uniqueCharId,
                 maxLevel: maxLevel
             )
@@ -582,13 +773,47 @@ public enum GameDataLoader {
         return map
     }
 
+    private static func loadCostumeDesignTable(_ db: OpaquePointer) throws -> ([Int: CostumeDesignArt], [Int: CostumeDesignArt]) {
+        var byId: [Int: CostumeDesignArt] = [:]
+        var byCostumeId: [Int: CostumeDesignArt] = [:]
+        try forEachProtoRow(db, table: "CostumeDesignTable") { fields in
+            var id = 0, costumeId = 0
+            var face = "", icon = "", inven = ""
+            for f in fields {
+                switch f.number {
+                case 5: costumeId = f.intValue
+                case 6: face = f.stringValue
+                case 8: icon = f.stringValue
+                case 9: id = f.intValue
+                case 11: inven = f.stringValue
+                default: break
+                }
+            }
+            guard id > 0 || costumeId > 0 else { return }
+            let art = CostumeDesignArt(
+                id: id,
+                costumeId: costumeId,
+                faceIconName: face,
+                iconSpriteName: icon,
+                inventoryIllustName: inven
+            )
+            if id > 0 { byId[id] = art }
+            if costumeId > 0 && byCostumeId[costumeId] == nil {
+                byCostumeId[costumeId] = art
+            }
+        }
+        return (byId, byCostumeId)
+    }
+
     private static func loadEquipmentTable(_ db: OpaquePointer, nameText: [Int: String]) throws -> [Int: EquipDesign] {
         var map: [Int: EquipDesign] = [:]
         try forEachProtoRow(db, table: "EquipmentTable") { fields in
             var id = 0, nameId = 0, grade = 0, quality = 0, slot = 0, privChar = 0, rankGroup = 0, maxLevel = 9
+            var iconSprite = ""
             for f in fields {
                 switch f.number {
                 case 3: grade = f.intValue
+                case 5: iconSprite = f.stringValue
                 case 6: id = f.intValue
                 case 10: nameId = f.intValue
                 case 13: maxLevel = f.intValue
@@ -603,6 +828,7 @@ public enum GameDataLoader {
             map[id] = EquipDesign(
                 id: id,
                 name: nameText[nameId] ?? "",
+                iconSpriteName: iconSprite,
                 grade: grade,
                 qualityType: quality,
                 slotType: slot,
@@ -703,6 +929,7 @@ public enum GameDataLoader {
         var map: [Int: PackDesign] = [:]
         try forEachProtoRow(db, table: "PackTable") { fields in
             var id = 0, nameId = 0, packType = 0, hide = 0
+            var packSprite = "", unopenedSprite = ""
             var counts = [[Int]](repeating: [], count: 5)
             var ids = [[Int]](repeating: [], count: 5)
             var types = [[Int]](repeating: [], count: 5)
@@ -712,7 +939,9 @@ public enum GameDataLoader {
                 case 25: id = f.intValue
                 case 48: hide = f.intValue
                 case 50: nameId = f.intValue
+                case 54: packSprite = f.stringValue
                 case 55: packType = f.intValue
+                case 56: unopenedSprite = f.stringValue
                 case 29...33: counts[f.number - 29].append(contentsOf: decodeVarintList(f))
                 case 34...38: ids[f.number - 34].append(contentsOf: decodeVarintList(f))
                 case 39...43: types[f.number - 39].append(contentsOf: decodeVarintList(f))
@@ -731,11 +960,13 @@ public enum GameDataLoader {
                     tiers.append(items)
                 }
             }
+            let cover = !unopenedSprite.isEmpty ? unopenedSprite : packSprite
             map[id] = PackDesign(
                 id: id,
                 name: nameText[nameId] ?? "",
                 packType: packType,
                 isHidden: hide != 0,
+                coverSpriteName: cover,
                 tierRewards: tiers
             )
         }
@@ -831,23 +1062,57 @@ public enum GameDataLoader {
         return map
     }
 
-    private static func loadSimpleItemNames(
+    private static func loadSimpleItems(
         _ db: OpaquePointer,
         table: String,
         idField: Int,
         nameField: Int,
+        iconField: Int,
         nameText: [Int: String]
-    ) throws -> [Int: String] {
-        var map: [Int: String] = [:]
+    ) throws -> [Int: ItemDesign] {
+        var map: [Int: ItemDesign] = [:]
         try forEachProtoRow(db, table: table) { fields in
             var id = 0, nameId = 0
+            var icon = ""
             for f in fields {
                 if f.number == idField { id = f.intValue }
                 if f.number == nameField { nameId = f.intValue }
+                if f.number == iconField { icon = f.stringValue }
             }
-            if id > 0, let nm = nameText[nameId], !nm.isEmpty {
-                map[id] = nm
+            if id > 0 {
+                let nm = nameText[nameId] ?? ""
+                if !nm.isEmpty || !icon.isEmpty {
+                    map[id] = ItemDesign(id: id, name: nm.isEmpty ? "道具 #\(id)" : nm, iconSpriteName: icon)
+                }
             }
+        }
+        return map
+    }
+
+    private static func loadCurrencyTable(
+        _ db: OpaquePointer,
+        nameText: [Int: String]
+    ) throws -> [Int: CurrencyDesign] {
+        var map: [Int: CurrencyDesign] = [:]
+        try forEachProtoRow(db, table: "CurrencyTable") { fields in
+            var id = 0, nameId = 0
+            var iconLarge = "", iconSmall = ""
+            for f in fields {
+                switch f.number {
+                case 1: iconLarge = f.stringValue
+                case 2: iconSmall = f.stringValue
+                case 3: id = f.intValue
+                case 5: nameId = f.intValue
+                default: break
+                }
+            }
+            guard id > 0 else { return }
+            map[id] = CurrencyDesign(
+                id: id,
+                name: nameText[nameId] ?? "货币 #\(id)",
+                iconLarge: iconLarge,
+                iconSmall: iconSmall
+            )
         }
         return map
     }

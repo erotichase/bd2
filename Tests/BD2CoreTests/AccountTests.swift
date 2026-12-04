@@ -12,6 +12,7 @@ enum AccountTests {
         try testInstalledGameDynamicExtraction()
         try testSnapshotBackwardCompatibilityAndAnalytics()
         try testLocalCommonV1DecryptionAndCatalog()
+        try await testCouponDecodingAndLiveFetch()
     }
 
     private static func testAESRoundTrip() throws {
@@ -230,7 +231,44 @@ enum AccountTests {
         try require(catalog.titleName(for: 1) == "恶魔审判者", "titleId=1 应为 恶魔审判者")
         try require(catalog.statName(forOptionId: 10) == "暴击伤害%", "optionId=10 应为 暴击伤害%")
         try require(!catalog.costumesById.isEmpty && !catalog.equipsById.isEmpty && catalog.pictorialTotals.totalCount > 500)
+
+        try require(catalog.charPortraitSprite(forCharId: 10) != nil, "charId=10 应解析到角色立绘名")
+        try require(catalog.costumePortraitSprite(for: 101) != nil, "costumeId=101 应解析到服装立绘名")
+        try require(catalog.equipIconSprite(for: 10010) == "icon_equipment1_1", "equipId=10010 应为 icon_equipment1_1")
+        try require(catalog.itemIconSprite(type: 8, id: 1000) == "icon_resource40002_79", "抽抽乐券应解析到 icon_resource40002_79")
+        try require(catalog.currencyIconSprite(forType: 3) == "currency_dia1_3", "钻石货币应解析到 currency_dia1_3")
+        try require(catalog.packCoverSprite(for: 1) == "pack_story1_unopened_1", "packId=1 封面应为 pack_story1_unopened_1")
+        try require(catalog.elementIconSprite(for: 1) == "elementicon2_2", "火属性图标应为 elementicon2_2")
+
+        let assetStore = GameAssetStore()
+        if assetStore.isCacheReady {
+            try require(assetStore.imageURL(forSpriteName: "currency_dia1_3") != nil, "AssetCache 应包含 currency_dia1_3.png")
+            try require(assetStore.loadNSImage(named: "icon_resource40002_79") != nil, "应成功加载抽抽乐券 PNG")
+        }
         print("通过：common_v1 解密与中文字典校验（角色 \(catalog.charsById.count) · 服装 \(catalog.costumesById.count) · 装备 \(catalog.equipsById.count) · 卡带 \(catalog.packsById.count)）")
+    }
+
+    private static func testCouponDecodingAndLiveFetch() async throws {
+        // 1. 服务端错误响应不含 "success" 字段（真实线上结构）
+        let errJSON = #"{"requestId":"x","name":"AppError","errorCode":"AlreadyUsed","error":"AlreadyUsed","message":"Already used","statusCode":400}"#.data(using: .utf8)!
+        let errRes = try CouponClient.decodeRedeemResponse(data: errJSON, code: "bd22026summer")
+        try require(!errRes.success && errRes.errorName == "AlreadyUsed" && errRes.code == "BD22026SUMMER")
+        try require(errRes.message.contains("已兑换过"))
+
+        // 2. 成功响应解码
+        let okJSON = #"{"success":true}"#.data(using: .utf8)!
+        let okRes = try CouponClient.decodeRedeemResponse(data: okJSON, code: "TESTCODE")
+        try require(okRes.success && okRes.message.contains("兑换成功"))
+
+        // 3. 实测公开 CDK 列表解析与官方接口无效码解码（不触发任何游戏服同步或真正领奖）
+        let client = CouponClient()
+        let list = try await client.fetchPublicCDKList()
+        try require(!list.isEmpty, "GameKee 公开 CDK 列表不应为空")
+        try require(list.contains { !$0.rewardName.isEmpty && ($0.rewardCount ?? 0) > 0 }, "CDK 列表应解析出 content 与 num")
+
+        let probe = try await client.redeem(nickname: "Guest_9982885", code: "INVALIDTEST000")
+        try require(!probe.success && probe.errorName == "InvalidCode", "官方兑换接口无效码应返回 InvalidCode 而不抛出解码异常")
+        print("通过：CDK 官方兑换解码与 GameKee 列表解析（共 \(list.count) 个有效条目，首个：\(list[0].code) \(list[0].rewardName)）")
     }
 
     static func checkLiveSync() async throws {
@@ -264,6 +302,8 @@ enum AccountTests {
         let roster = RosterAnalyzer.analyze(snapshot: snapshot, catalog: catalog)
         if let firstChar = roster.characters.first {
             try require(!firstChar.name.isEmpty, "角色名称不应为空")
+            try require(firstChar.primaryStatValue > 0, "角色面板主属性应大于 0")
+            try require(firstChar.critDmgFormatted.hasSuffix("%"), "暴伤应格式化为百分比")
         }
         try require(diagnosis.equivalentTotalDraws >= 0)
         print("通过：实测只读同步（UID \(snapshot.profile.ownerIndex), 昵称 \(snapshot.profile.nickname), 角色 \(snapshot.chars.count), 服装 \(snapshot.costumes.count), 装备 \(snapshot.equips.count), 抽卡记录 \(inserted) 批, 累计服装抽 \(summary.totalCostumeDraws), 钻石 \(snapshot.profile.totalJewelry), 可挖免费钻 \(diagnosis.remainingFreeDiamonds) + 券 \(diagnosis.remainingDrawTickets) ≈ \(diagnosis.equivalentTotalDraws) 抽）")

@@ -27,23 +27,44 @@ struct GachaView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("服务端累计抽卡统计").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
-                        MetricCard(title: "服装总抽数", value: "\(summary.totalCostumeDraws)")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+                        MetricCard(
+                            title: "服装总抽数",
+                            value: "\(summary.totalCostumeDraws)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "icon_resource40002_79"
+                        )
                         MetricCard(
                             title: "5★ 服装",
                             value: "\(summary.fiveStarCostumeDraws)",
-                            subtitle: String(format: "出金率 %.2f%%", summary.costumeFiveStarRate)
+                            subtitle: String(format: "出金率 %.2f%%", summary.costumeFiveStarRate),
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_dia1_3"
                         )
                         MetricCard(
                             title: "UP 服装",
                             value: "\(summary.fiveStarPickupCostumeDraws)",
-                            subtitle: String(format: "不歪率 %.1f%%", summary.costumePickupRate)
+                            subtitle: String(format: "不歪率 %.1f%%", summary.costumePickupRate),
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_mileage_l_15"
                         )
-                        MetricCard(title: "4★ / 3★ 服装", value: "\(summary.fourStarCostumeDraws) / \(summary.threeStarCostumeDraws)")
-                        MetricCard(title: "装备总抽数", value: "\(summary.totalEquipDraws)")
+                        MetricCard(
+                            title: "4★ / 3★ 服装",
+                            value: "\(summary.fourStarCostumeDraws) / \(summary.threeStarCostumeDraws)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_hopepowder_l_17"
+                        )
+                        MetricCard(
+                            title: "装备总抽数",
+                            value: "\(summary.totalEquipDraws)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_equipmileage_l_446"
+                        )
                         MetricCard(
                             title: "5★ 专武 / UP",
-                            value: "\(summary.fiveStarEquip4Draws) / \(summary.fiveStarPickupEquip4Draws)"
+                            value: "\(summary.fiveStarEquip4Draws) / \(summary.fiveStarPickupEquip4Draws)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "icon_equipment1_1"
                         )
                     }
 
@@ -71,7 +92,7 @@ struct GachaView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                                .background(RoundedRectangle(cornerRadius: 8).fill(GameKeeTheme.cardBackground))
                             }
                         }
                     }
@@ -91,43 +112,14 @@ struct GachaView: View {
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
                     } else {
-                        LazyVStack(spacing: 6) {
+                        LazyVStack(spacing: 8) {
                             ForEach(filteredLogs) { log in
-                                HStack(alignment: .top, spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(Self.formatUnixMillis(log.logTime))
-                                            .font(.caption)
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                        Text(model.catalog?.gachaGroupName(for: log.gachaGroupId) ?? "卡池 #\(log.gachaGroupId)")
-                                            .font(.callout.weight(.medium))
-                                            .lineLimit(1)
-                                        Text("\(log.gachaCount) 连 · 卡池 #\(log.gachaGroupId)")
-                                            .font(.caption2)
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(width: 230, alignment: .leading)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(rewardSummaryText(log.rewards))
-                                            .font(.callout)
-                                            .lineLimit(3)
-                                        Text("批次 #\(log.gachaId) · 获得点数 +\(log.getPoint)")
-                                            .font(.caption2)
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                                gachaLogCard(log)
                             }
                         }
                     }
                 }
-                .padding(24)
+                .padding(22)
             }
         } else {
             EmptySnapshotPrompt(
@@ -136,6 +128,88 @@ struct GachaView: View {
                 onSync: model.requestSync
             )
         }
+    }
+
+    private func gachaLogCard(_ log: GachaLogRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(model.catalog?.gachaGroupName(for: log.gachaGroupId) ?? "卡池 #\(log.gachaGroupId)")
+                    .font(.callout.bold())
+                    .lineLimit(1)
+                Text("\(log.gachaCount) 连")
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(GameKeeTheme.brandBlue.opacity(0.16)))
+                    .foregroundStyle(GameKeeTheme.brandBlue)
+                Spacer()
+                Text(Self.formatUnixMillis(log.logTime))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
+            if !log.rewards.costumeIds.isEmpty || !log.rewards.equipIds.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(log.rewards.costumeIds.enumerated()), id: \.offset) { _, cid in
+                            VStack(spacing: 3) {
+                                GameSpriteImage(
+                                    store: model.assetStore,
+                                    spriteName: model.catalog?.costumeIconSprite(for: cid)
+                                        ?? model.catalog?.costumePortraitSprite(for: cid),
+                                    fallbackSymbol: "person.fill",
+                                    contentMode: .fill
+                                )
+                                .frame(width: 46, height: 46)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(GameKeeTheme.rarityGradient(grade: 5)))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                                Text(model.catalog?.costumeName(for: cid) ?? "#\(cid)")
+                                    .font(.system(size: 10))
+                                    .lineLimit(1)
+                                    .frame(width: 56)
+                            }
+                        }
+                        ForEach(Array(log.rewards.equipIds.enumerated()), id: \.offset) { _, eid in
+                            let eqDesign = model.catalog?.equipsById[eid]
+                            VStack(spacing: 3) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(GameKeeTheme.rarityGradient(grade: eqDesign?.grade ?? 3, maxGrade: 4))
+                                    GameSpriteImage(
+                                        store: model.assetStore,
+                                        spriteName: model.catalog?.equipIconSprite(for: eid),
+                                        fallbackSymbol: "shield.fill",
+                                        contentMode: .fit
+                                    )
+                                    .padding(4)
+                                }
+                                .frame(width: 46, height: 46)
+
+                                Text(eqDesign?.name ?? "#\(eid)")
+                                    .font(.system(size: 10))
+                                    .lineLimit(1)
+                                    .frame(width: 56)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(rewardSummaryText(log.rewards))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("批次 #\(log.gachaId) · 获得点数 +\(log.getPoint)")
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(GameKeeTheme.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 
     private func rewardSummaryText(_ rewards: GachaRewardSummary) -> String {

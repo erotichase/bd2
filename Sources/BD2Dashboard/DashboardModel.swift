@@ -57,20 +57,29 @@ final class DashboardModel: ObservableObject {
     @Published private(set) var redeeming = false
     @Published private(set) var redeemNotice: String?
 
+    @Published private(set) var assetsReady = false
+    @Published private(set) var assetStatus = ""
+
+    @Published var overviewSubTab = 0
     @Published var gachaSearchText = ""
     @Published var rosterTab = 0
+    @Published var rosterElementFilter = -1
     @Published var rosterSearchText = ""
     @Published var equipFilter = 0
     @Published var equipSortMode = 0
     @Published var equipSearchText = ""
     @Published var diagnosisPackFilter = 0
+    @Published var itemCategoryFilter = 0
+    @Published var itemSearchText = ""
 
+    let assetStore = GameAssetStore()
     private let tokenStore = SharedTokenStore()
     private let snapshotStore = SnapshotStore()
     private let gameClient = BD2GameClient()
     private let couponClient = CouponClient()
     private var lastSyncStartedAt: Date?
     private var loadingCatalog = false
+    private var loadingAssets = false
 
     func updateGameStatus() {
         gameRunning = GamePreferenceBridge.isGameRunning()
@@ -79,6 +88,10 @@ final class DashboardModel: ObservableObject {
     func reloadSession() {
         updateGameStatus()
         loadCatalogIfNeeded()
+        loadAssetsIfNeeded()
+        if publicCDKs.isEmpty && !loadingCDKs {
+            loadPublicCDKs()
+        }
         do {
             _ = try tokenStore.importFromGameIfNeeded()
             let vault = try tokenStore.load()
@@ -88,6 +101,39 @@ final class DashboardModel: ObservableObject {
             syncError = error.localizedDescription
         }
         loadLocalAccountData()
+    }
+
+    func loadAssetsIfNeeded() {
+        if assetStore.isCacheReady {
+            assetsReady = true
+            assetStatus = "已加载官方图标素材"
+            return
+        }
+        guard !loadingAssets else { return }
+        loadingAssets = true
+        assetStatus = "正在提取游戏图标素材…"
+        let gameURL = GamePreferenceBridge.findInstalledGameURL()
+        let store = assetStore
+        Task { [weak self] in
+            let res: Result<URL, Error> = await Task.detached(priority: .utility) {
+                Result { try store.ensureAssetsExtracted(gameURL: gameURL) }
+            }.value
+            guard let self else { return }
+            self.loadingAssets = false
+            switch res {
+            case .success:
+                self.assetsReady = true
+                self.assetStatus = "已加载官方图标素材"
+            case .failure(let err):
+                self.assetStatus = "图标素材未就绪（\(err.localizedDescription)）"
+            }
+        }
+    }
+
+    func copyCDKCode(_ code: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        redeemNotice = "已复制兑换码 \(code) 到剪贴板"
     }
 
     func loadCatalogIfNeeded() {
@@ -341,6 +387,56 @@ final class DashboardModel: ObservableObject {
             } catch {
                 redeemNotice = error.localizedDescription
             }
+            redeeming = false
+        }
+    }
+
+    func redeemAllPendingCDKs() {
+        let nickname = !manualNickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? manualNickname
+            : (snapshot?.profile.nickname ?? activeAccount?.nickname ?? "")
+        guard !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            redeemNotice = "缺少游戏昵称，请先同步一次账号数据或手动填写昵称。"
+            return
+        }
+        let pending = publicCDKs.filter { item in
+            let done = redeemedCDKs.first { $0.code.caseInsensitiveCompare(item.code) == .orderedSame }
+                .map { $0.success || $0.errorName == "AlreadyUsed" } ?? false
+            return !done
+        }
+        guard !pending.isEmpty else {
+            redeemNotice = "当前列表中的所有 CDK 均已兑换或已领取。"
+            return
+        }
+        guard !redeeming else { return }
+        redeeming = true
+        redeemNotice = "正在批量兑换 \(pending.count) 个 CDK…"
+
+        Task {
+            var okCount = 0
+            var alreadyCount = 0
+            var failCount = 0
+            for item in pending {
+                do {
+                    let res = try await couponClient.redeem(nickname: nickname, code: item.code)
+                    if let ownerIndex = snapshot?.profile.ownerIndex ?? activeAccount?.ownerIndex {
+                        redeemedCDKs = try snapshotStore.appendRedeemedCDK(res, ownerIndex: ownerIndex)
+                    } else {
+                        redeemedCDKs.insert(res, at: 0)
+                    }
+                    if res.success {
+                        okCount += 1
+                    } else if res.errorName == "AlreadyUsed" {
+                        alreadyCount += 1
+                    } else {
+                        failCount += 1
+                    }
+                } catch {
+                    failCount += 1
+                }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+            redeemNotice = "批量兑换完成：新成功 \(okCount) 个，已领过 \(alreadyCount) 个，失效/失败 \(failCount) 个"
             redeeming = false
         }
     }

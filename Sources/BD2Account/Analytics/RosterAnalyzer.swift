@@ -18,6 +18,9 @@ public struct EnrichedCostume: Identifiable, Sendable, Equatable {
     public let grade: Int
     public let element: Int
     public let elementName: String
+    public let elementIconSpriteName: String?
+    public let portraitSpriteName: String?
+    public let iconSpriteName: String?
     public let potentialCount: Int
     public let isMaxPlus: Bool
 
@@ -28,6 +31,7 @@ public struct EnrichedEquipment: Identifiable, Sendable, Equatable {
     public var id: Int64 { record.invenIndex }
     public let record: EquipRecord
     public let name: String
+    public let iconSpriteName: String?
     public let grade: Int
     public let gradeLabel: String
     public let qualityType: Int
@@ -36,6 +40,7 @@ public struct EnrichedEquipment: Identifiable, Sendable, Equatable {
     public let slotLabel: String
     public let exclusiveCharName: String?
     public let equippedByCharName: String?
+    public let equippedByPortraitSpriteName: String?
     public let rankLetters: String
     public let mainStats: [StatLine]
     public let subStats: [StatLine]
@@ -56,6 +61,8 @@ public struct EnrichedCharacter: Identifiable, Sendable, Equatable {
     public let uniqueCharId: Int
     public let element: Int
     public let elementName: String
+    public let elementIconSpriteName: String?
+    public let portraitSpriteName: String?
     public let grade: Int
     public let currentCostumeName: String
     public let ownedCostumes: [EnrichedCostume]
@@ -65,6 +72,22 @@ public struct EnrichedCharacter: Identifiable, Sendable, Equatable {
     public let isAwakened: Bool
     public let imprintLevels: [Int]
     public let averageEquipScore: Int?
+
+    public let computedHP: Int
+    public let computedAtk: Int
+    public let computedMatk: Int
+    public let computedCritRate: Double
+    public let computedCritDmg: Double
+    public let primaryStatLabel: String
+    public let primaryStatValue: Int
+
+    public var critDmgFormatted: String {
+        String(format: "%.2f%%", computedCritDmg)
+    }
+
+    public var critRateFormatted: String {
+        String(format: "%.1f%%", computedCritRate)
+    }
 
     public var buildPowerRank: Int {
         record.level * 100
@@ -83,24 +106,32 @@ public struct EnrichedAccountData: Sendable, Equatable {
 
 public enum RosterAnalyzer {
     public static func analyze(snapshot: AccountSnapshot, catalog: GameDataCatalog?) -> EnrichedAccountData {
-        // 1. 先构建角色基础索引（含 invenIndex -> 角色名称映射，用于关联装备穿戴者与服装归属）
+        // 1. 先构建角色基础索引与当前穿戴立绘索引
         var charNameByInven: [Int64: String] = [:]
         var uniqueCharByInven: [Int64: Int] = [:]
+        var costumesByInven: [Int64: CostumeRecord] = [:]
+        for cos in snapshot.costumes {
+            costumesByInven[cos.invenIndex] = cos
+        }
+        var charPortraitByInven: [Int64: String] = [:]
+
         for ch in snapshot.chars {
             let design = catalog?.charsById[ch.charId]
             let resolvedName = (design?.name.isEmpty == false ? design?.name : nil) ?? "角色 #\(ch.charId)"
             charNameByInven[ch.invenIndex] = resolvedName
             uniqueCharByInven[ch.invenIndex] = design?.uniqueCharId ?? 0
+            let activeCostumeId = costumesByInven[ch.useCostume]?.costumeId ?? ch.costumeId
+            if let spr = catalog?.charPortraitSprite(forCharId: ch.charId, activeCostumeId: activeCostumeId) {
+                charPortraitByInven[ch.invenIndex] = spr
+            }
         }
 
         // 2. 解析全部服装
-        var costumesByInven: [Int64: CostumeRecord] = [:]
         var costumesByUniqueChar: [Int: [EnrichedCostume]] = [:]
         var enrichedCostumes: [EnrichedCostume] = []
         enrichedCostumes.reserveCapacity(snapshot.costumes.count)
 
         for cos in snapshot.costumes {
-            costumesByInven[cos.invenIndex] = cos
             let design = catalog?.costumesById[cos.costumeId]
             let uniqueId = design?.useUniqueCharId ?? uniqueCharByInven[cos.useChar] ?? 0
             let charDesign = uniqueId > 0 ? catalog?.uniqueCharsById[uniqueId] : nil
@@ -108,14 +139,18 @@ public enum RosterAnalyzer {
             let ownerName = (charDesign?.name.isEmpty == false ? charDesign?.name : nil)
                 ?? charNameByInven[cos.useChar]
                 ?? "未知角色"
+            let elem = charDesign?.element ?? -1
             let enriched = EnrichedCostume(
                 record: cos,
                 name: cosName,
                 charName: ownerName,
                 uniqueCharId: uniqueId,
                 grade: charDesign?.grade ?? 0,
-                element: charDesign?.element ?? -1,
+                element: elem,
                 elementName: charDesign?.elementName ?? "-",
+                elementIconSpriteName: elem >= 0 ? catalog?.elementIconSprite(for: elem) : nil,
+                portraitSpriteName: catalog?.costumePortraitSprite(for: cos.costumeId),
+                iconSpriteName: catalog?.costumeIconSprite(for: cos.costumeId),
                 potentialCount: cos.potentialIds.count,
                 isMaxPlus: cos.level >= 5
             )
@@ -144,6 +179,7 @@ public enum RosterAnalyzer {
                 return catalog?.charName(forUniqueCharId: uId)
             }()
             let wearerName = eq.useChar > 0 ? charNameByInven[eq.useChar] : nil
+            let wearerPortrait = eq.useChar > 0 ? charPortraitByInven[eq.useChar] : nil
 
             let mainStats = eq.mainOptions.map { resolveStat($0, equip: eq, catalog: catalog) }
             let subStats = eq.subOptions.map { resolveStat($0, equip: eq, catalog: catalog) }
@@ -165,6 +201,7 @@ public enum RosterAnalyzer {
             let enriched = EnrichedEquipment(
                 record: eq,
                 name: eqName,
+                iconSpriteName: catalog?.equipIconSprite(for: eq.equipId),
                 grade: grade,
                 gradeLabel: design?.gradeLabel ?? "?",
                 qualityType: quality,
@@ -173,6 +210,7 @@ public enum RosterAnalyzer {
                 slotLabel: design?.slotLabel ?? "装备",
                 exclusiveCharName: exclusiveName,
                 equippedByCharName: wearerName,
+                equippedByPortraitSpriteName: wearerPortrait,
                 rankLetters: rankLetters,
                 mainStats: mainStats,
                 subStats: subStats,
@@ -223,12 +261,66 @@ public enum RosterAnalyzer {
             let awake = uniqueId > 0 ? awakesByUnique[uniqueId] : nil
             let imprints = awake.map { [$0.imprintSlot1Level, $0.imprintSlot2Level, $0.imprintSlot3Level] } ?? []
 
+            let elem = design?.element ?? -1
+            let portrait = catalog?.charPortraitSprite(forCharId: ch.charId, activeCostumeId: activeCostumeId)
+                ?? ownedCostumes.first?.portraitSpriteName
+
+            let growth = design.flatMap { catalog?.charLevelGrowthByKey[CharLevelKey(groupId: $0.charGrowthId, level: ch.level)] }
+            let rawHP = (design?.baseHP ?? Double(ch.hp)) * (1.0 + (growth?.hpGrowth ?? 0))
+            let rawAtk = (design?.baseAtk ?? 0) * (1.0 + (growth?.atkGrowth ?? 0))
+            let rawMatk = (design?.baseMatk ?? 0) * (1.0 + (growth?.matkGrowth ?? 0))
+            let baseCritRate = (design?.baseCritRate ?? 0.1) + (growth?.critRate ?? 0)
+            let baseCritDmg = (design?.baseCritDmg ?? 0.5) + (growth?.critDmg ?? 0)
+
+            var flatHP = 0.0, pctHP = 0.0
+            var flatAtk = 0.0, pctAtk = 0.0
+            var flatMatk = 0.0, pctMatk = 0.0
+            var addCritRate = 0.0, addCritDmg = 0.0
+
+            for eq in equipped {
+                let allLines = eq.mainStats + eq.subStats + (eq.privateStat.map { [$0] } ?? [])
+                for st in allLines {
+                    switch st.optionId {
+                    case 1: flatHP += st.rawValue
+                    case 2: pctHP += st.rawValue
+                    case 3: flatAtk += st.rawValue
+                    case 4: pctAtk += st.rawValue
+                    case 5: flatMatk += st.rawValue
+                    case 6: pctMatk += st.rawValue
+                    case 9: addCritRate += st.rawValue
+                    case 10: addCritDmg += st.rawValue
+                    default: break
+                    }
+                }
+            }
+
+            let computedHP = max(Int(ch.hp), Int(((rawHP + flatHP) * (1.0 + pctHP)).rounded()))
+            let computedAtk = Int(((rawAtk + flatAtk) * (1.0 + pctAtk)).rounded())
+            let computedMatk = Int(((rawMatk + flatMatk) * (1.0 + pctMatk)).rounded())
+            let computedCritRate = (baseCritRate + addCritRate) * 100.0
+            let computedCritDmg = (baseCritDmg + addCritDmg) * 100.0
+
+            let (primLabel, primValue): (String, Int) = {
+                if computedMatk > computedAtk && (design?.baseMatk ?? 0) > 0 {
+                    return ("魔法力", computedMatk)
+                }
+                if (design?.baseAtk ?? 0) == 0 && (design?.baseMatk ?? 0) == 0 {
+                    return ("生命", computedHP)
+                }
+                if computedAtk == 0 && computedMatk == 0 {
+                    return ("生命", computedHP)
+                }
+                return ("攻击力", computedAtk)
+            }()
+
             enrichedChars.append(EnrichedCharacter(
                 record: ch,
                 name: name,
                 uniqueCharId: uniqueId,
-                element: design?.element ?? -1,
+                element: elem,
                 elementName: design?.elementName ?? "-",
+                elementIconSpriteName: elem >= 0 ? catalog?.elementIconSprite(for: elem) : nil,
+                portraitSpriteName: portrait,
                 grade: design?.grade ?? 0,
                 currentCostumeName: currentCostumeName,
                 ownedCostumes: ownedCostumes,
@@ -237,7 +329,14 @@ public enum RosterAnalyzer {
                 equippedItems: equipped,
                 isAwakened: awake?.isAwake ?? false,
                 imprintLevels: imprints,
-                averageEquipScore: avgScore
+                averageEquipScore: avgScore,
+                computedHP: computedHP,
+                computedAtk: computedAtk,
+                computedMatk: computedMatk,
+                computedCritRate: computedCritRate,
+                computedCritDmg: computedCritDmg,
+                primaryStatLabel: primLabel,
+                primaryStatValue: primValue
             ))
         }
         enrichedChars.sort { ($0.buildPowerRank, $0.record.charId) > ($1.buildPowerRank, $1.record.charId) }

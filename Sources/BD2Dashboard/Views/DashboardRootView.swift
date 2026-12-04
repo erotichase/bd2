@@ -175,19 +175,27 @@ struct MetricCard: View {
     let title: String
     let value: String
     var subtitle: String? = nil
+    var assetStore: GameAssetStore? = nil
+    var iconSpriteName: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title3.bold())
-                .monospacedDigit()
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption2)
+        HStack(spacing: 10) {
+            if let assetStore, let iconSpriteName, !iconSpriteName.isEmpty {
+                GameSpriteImage(store: assetStore, spriteName: iconSpriteName, contentMode: .fit)
+                    .frame(width: 34, height: 34)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.title3.bold())
+                    .monospacedDigit()
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -10,21 +10,27 @@ struct ProgressDiagnosisView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Text("账号诊断 · 常驻资源与进度测算").font(.headline)
 
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
                         MetricCard(
                             title: "可挖折合总抽数",
                             value: "\(diag.equivalentTotalDraws) 抽",
-                            subtitle: "按 200 免费钻 = 1 抽折算"
+                            subtitle: "按 200 免费钻 = 1 抽折算",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "icon_resource40002_79"
                         )
                         MetricCard(
                             title: "剩余免费钻石",
                             value: "\(diag.remainingFreeDiamonds)",
-                            subtitle: "主线 \(diag.storyRemainingDiamonds) · 角色 \(diag.charPackRemainingDiamonds)"
+                            subtitle: "主线 \(diag.storyRemainingDiamonds) · 角色 \(diag.charPackRemainingDiamonds)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_dia1_3"
                         )
                         MetricCard(
                             title: "剩余抽抽乐券",
                             value: "\(diag.remainingDrawTickets)",
-                            subtitle: "主线 \(diag.storyRemainingTickets) · 角色 \(diag.charPackRemainingTickets)"
+                            subtitle: "主线 \(diag.storyRemainingTickets) · 角色 \(diag.charPackRemainingTickets)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "icon_resource40002_79"
                         )
                         MetricCard(
                             title: "图鉴与收藏完成度",
@@ -33,12 +39,16 @@ struct ProgressDiagnosisView: View {
                                 : "\(diag.unlockedPictorials) 条",
                             subtitle: diag.totalPictorials > 0
                                 ? "\(diag.unlockedPictorials) / \(diag.totalPictorials) 项"
-                                : "本地未加载总图鉴表"
+                                : "本地未加载总图鉴表",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "currency_mileage_l_15"
                         )
                         MetricCard(
                             title: "卡带全难度完结",
                             value: "\(diag.completedPackCount) / \(diag.totalDiagnosablePackCount)",
-                            subtitle: "成就组 \(snapshot.achievements.count)"
+                            subtitle: "成就组 \(snapshot.achievements.count)",
+                            assetStore: model.assetStore,
+                            iconSpriteName: "pack_story1_unopened_1"
                         )
                     }
 
@@ -59,7 +69,7 @@ struct ProgressDiagnosisView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(GameKeeTheme.cardBackground))
                         }
                     }
 
@@ -75,41 +85,60 @@ struct ProgressDiagnosisView: View {
                         .frame(width: 240)
                     }
 
-                    LazyVStack(spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
                         ForEach(filteredPacks(diag.packItems)) { pack in
                             HStack(spacing: 10) {
-                                Image(systemName: pack.isComplete ? "checkmark.circle.fill" : "circle.dashed")
-                                    .foregroundStyle(pack.isComplete ? .green : .orange)
-                                Text(pack.name)
-                                    .font(.callout.weight(.medium))
-                                Text(pack.packTypeLabel)
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.secondary.opacity(0.14)))
-                                Text("#\(pack.id)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                Spacer()
-                                Text("难度 \(pack.completedTiers)/\(pack.totalTiers)")
-                                    .font(.caption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                if pack.remainingDiamonds > 0 || pack.remainingTickets > 0 {
-                                    Text("可挖：\(pack.remainingDiamonds) 钻\(pack.remainingTickets > 0 ? " + \(pack.remainingTickets) 券" : "")")
-                                        .font(.caption.bold())
+                                GameSpriteImage(
+                                    store: model.assetStore,
+                                    spriteName: pack.coverSpriteName,
+                                    fallbackSymbol: "opticaldisc",
+                                    contentMode: .fit
+                                )
+                                .frame(width: 44, height: 44)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(pack.name)
+                                            .font(.callout.bold())
+                                            .lineLimit(1)
+                                        Text(pack.packTypeLabel)
+                                            .font(.system(size: 10))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                                    }
+                                    Text("难度进度 \(pack.completedTiers) / \(pack.totalTiers)")
+                                        .font(.caption2)
                                         .monospacedDigit()
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                if pack.remainingDiamonds > 0 || pack.remainingTickets > 0 {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("\(pack.remainingDiamonds) 钻")
+                                            .font(.caption.bold())
+                                            .monospacedDigit()
+                                            .foregroundStyle(GameKeeTheme.brandBlue)
+                                        if pack.remainingTickets > 0 {
+                                            Text("+\(pack.remainingTickets) 券")
+                                                .font(.caption2.bold())
+                                                .monospacedDigit()
+                                                .foregroundStyle(.orange)
+                                        }
+                                    }
                                 } else {
-                                    Text("已领完")
-                                        .font(.caption)
+                                    Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(.green)
                                 }
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                            .padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(GameKeeTheme.cardBackground))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                         }
                     }
 
@@ -140,37 +169,49 @@ struct ProgressDiagnosisView: View {
                                     }
                                 }
                                 .padding(12)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                                .background(RoundedRectangle(cornerRadius: 8).fill(GameKeeTheme.cardBackground))
                             }
                         }
                     }
 
                     if !diag.namedItems.isEmpty {
-                        Text("背包道具数量排行（前 30 项）").font(.headline)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 8)], spacing: 8) {
-                            ForEach(diag.namedItems.prefix(30)) { item in
-                                HStack {
-                                    Text(item.name)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text("×\(item.count)")
-                                        .font(.caption.bold())
-                                        .monospacedDigit()
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                Text("背包全部道具与材料（共 \(diag.namedItems.count) 种）")
+                                    .font(.headline)
+                                Spacer()
+                                Picker("道具分类", selection: $model.itemCategoryFilter) {
+                                    Text("全部").tag(0)
+                                    Text("资源材料").tag(1)
+                                    Text("料理食材").tag(2)
+                                    Text("消耗与任务").tag(3)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+                                .pickerStyle(.segmented)
+                                .frame(width: 280)
+                                TextField("搜索道具名称或 ID…", text: $model.itemSearchText)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(width: 180)
+                            }
+
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 10)], spacing: 12) {
+                                ForEach(filteredItems(diag.namedItems)) { item in
+                                    ItemTileCard(
+                                        store: model.assetStore,
+                                        spriteName: item.iconSpriteName,
+                                        name: item.name,
+                                        countText: "×\(item.count)"
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                .padding(24)
+                .padding(22)
             }
         } else {
             EmptySnapshotPrompt(
                 title: "尚未同步进度数据",
-                message: "点击同步即可读取卡带通关、恶魔城进度、图鉴收藏与账号可挖资源诊断。",
+                message: "点击同步即可读取卡带通关、恶魔城进度、图鉴收藏、全部背包道具与账号可挖资源诊断。",
                 onSync: model.requestSync
             )
         }
@@ -181,6 +222,20 @@ struct ProgressDiagnosisView: View {
         case 1: return items.filter { !$0.isComplete }
         case 2: return items.filter { $0.isComplete }
         default: return items
+        }
+    }
+
+    private func filteredItems(_ items: [NamedItemSummary]) -> [NamedItemSummary] {
+        let q = model.itemSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return items.filter { item in
+            switch model.itemCategoryFilter {
+            case 1: if item.category != .resource { return false }
+            case 2: if item.category != .food { return false }
+            case 3: if item.category != .consumable && item.category != .quest { return false }
+            default: break
+            }
+            guard !q.isEmpty else { return true }
+            return item.name.lowercased().contains(q) || String(item.itemId).contains(q)
         }
     }
 }

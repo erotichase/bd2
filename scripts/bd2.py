@@ -154,6 +154,43 @@ def cmd_build_launcher(_args) -> None:
         print(f"已构建 Apple 芯片版启动器 {destination}")
 
 
+def build_asset_helper(contents: Path) -> None:
+    """在账号面板暂存目录生成可独立运行的官方图标解包工具。"""
+    python = native_python()
+    probe = subprocess.run(
+        [str(python), "-c", "import PyInstaller, UnityPy, PIL, texture2ddecoder"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if probe.returncode != 0:
+        sys.exit(
+            "请在项目构建环境安装 UnityPy、Pillow 与 PyInstaller："
+            "uv pip install --python .build/native-python/bin/python "
+            "UnityPy==1.25.4 pyinstaller==6.20.0 pillow texture2ddecoder"
+        )
+    with tempfile.TemporaryDirectory(prefix="bd2-asset-helper.") as tmp:
+        work = Path(tmp)
+        run([
+            python, "-m", "PyInstaller", "--noconfirm", "--onedir", "--target-arch", "arm64",
+            "--log-level", "WARN", "--name", "extract-assets", "--contents-directory", "_runtime",
+            "--workpath", work / "work", "--distpath", work / "dist", "--specpath", work,
+            "--collect-data", "UnityPy", "--collect-data", "archspec",
+            "--hidden-import", "PIL", "--hidden-import", "texture2ddecoder",
+            "--hidden-import", "fsspec.implementations.local",
+            ROOT / "native/extract_assets.py",
+        ])
+        binary = work / "dist/extract-assets/extract-assets"
+        runtime = work / "dist/extract-assets/_runtime"
+        run(["xcrun", "lipo", binary, "-verify_arch", "arm64"])
+        run(["codesign", "--force", "--sign", "-", "--identifier", "local.bd2.assetextract.extract-assets", binary])
+        run(["codesign", "--verify", "--strict", binary])
+        run(["ditto", runtime, contents / "Resources/AssetExtractRuntime"])
+        dest = contents / "Helpers/AssetExtract"
+        dest.mkdir(parents=True, exist_ok=True)
+        run(["install", "-m", "755", binary, dest / "extract-assets"])
+        (dest / "_runtime").symlink_to("../../Resources/AssetExtractRuntime")
+
+
 def cmd_build_dashboard(_args) -> None:
     dist_dir = ROOT / "dist"
     app_name = "BD2Dashboard"
@@ -170,6 +207,7 @@ def cmd_build_dashboard(_args) -> None:
         run(["install", "-m", "755", bin_dir / app_name, contents / "MacOS" / app_name])
         run(["install", "-m", "644", ROOT / "Resources/DashboardInfo.plist", contents / "Info.plist"])
         run(["install", "-m", "644", ROOT / "Resources/AppIcon.icns", contents / "Resources/AppIcon.icns"])
+        build_asset_helper(contents)
         run(["plutil", "-lint", contents / "Info.plist"])
         run(["xcrun", "lipo", contents / "MacOS" / app_name, "-verify_arch", "arm64"])
         run(["codesign", "--force", "--sign", "-", bundle])

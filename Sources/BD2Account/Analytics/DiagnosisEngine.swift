@@ -4,6 +4,7 @@ public struct PackDiagnosisItem: Identifiable, Sendable, Equatable {
     public let id: Int
     public let name: String
     public let packTypeLabel: String
+    public let coverSpriteName: String?
     public let completedTiers: Int
     public let totalTiers: Int
     public let remainingDiamonds: Int
@@ -34,12 +35,32 @@ public struct PassDiagnosisItem: Identifiable, Sendable, Equatable {
     public let remainingFreeTickets: Int
 }
 
+public enum ItemCategory: Int, Sendable, Equatable {
+    case resource = 1
+    case food = 2
+    case consumable = 3
+    case quest = 4
+    case other = 5
+
+    public var label: String {
+        switch self {
+        case .resource: return "资源材料"
+        case .food: return "料理食材"
+        case .consumable: return "消耗道具"
+        case .quest: return "任务道具"
+        case .other: return "其他"
+        }
+    }
+}
+
 public struct NamedItemSummary: Identifiable, Sendable, Equatable {
     public var id: Int64 { invenIndex }
     public let invenIndex: Int64
     public let itemId: Int
     public let type: Int
     public let name: String
+    public let iconSpriteName: String?
+    public let category: ItemCategory
     public let count: Int
 }
 
@@ -141,6 +162,7 @@ public enum DiagnosisEngine {
                     id: design.id,
                     name: displayName,
                     packTypeLabel: design.packTypeLabel,
+                    coverSpriteName: design.coverSpriteName.isEmpty ? nil : design.coverSpriteName,
                     completedTiers: clearedTiers,
                     totalTiers: totalTiers,
                     remainingDiamonds: remDia,
@@ -155,6 +177,7 @@ public enum DiagnosisEngine {
                     id: sp.id,
                     name: "卡带 #\(sp.id)",
                     packTypeLabel: "卡带",
+                    coverSpriteName: nil,
                     completedTiers: sp.isPackComplete ? max(1, sp.questLevel + 1) : sp.questLevel,
                     totalTiers: 3,
                     remainingDiamonds: 0,
@@ -236,11 +259,20 @@ public enum DiagnosisEngine {
             .reduce(0) { $0 + $1.count }
 
         let namedItems = snapshot.items.map { item in
-            NamedItemSummary(
+            let cat: ItemCategory = switch item.type {
+            case 8: .resource
+            case 5: .food
+            case 14: .consumable
+            case 13: .quest
+            default: .other
+            }
+            return NamedItemSummary(
                 invenIndex: item.invenIndex,
                 itemId: item.itemId,
                 type: item.type,
                 name: catalog?.itemName(type: item.type, id: item.itemId) ?? "道具 #\(item.itemId)",
+                iconSpriteName: catalog?.itemIconSprite(type: item.type, id: item.itemId),
+                category: cat,
                 count: item.count
             )
         }
