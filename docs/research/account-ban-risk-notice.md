@@ -1,6 +1,6 @@
 # 账号安全与封号风险提示（GameKee 同步 / 本地 Dashboard / macOS 移植版）
 
-> **重要提示**：本仓库的 macOS 原生移植版（`BD2Game.app`）及规划中的本地 Dashboard 均属于非官方工具。在官方服务条款下，任何非官方客户端或协议访问均不存在「零风险豁免」，使用者需自行评估并承担账号风险（参见 [项目说明](../README.md) 及 [官方问答第 41 问](https://www.browndust2.com/zh-cn/news/view?id=01KS1AVSN6RP7BMGR5F48BWGG5)）。
+> **重要提示**：本仓库的 macOS 原生移植版（`BD2Game.app`）及本地 Dashboard 均属于非官方工具。在官方服务条款下，任何非官方客户端或协议访问均不存在「零风险豁免」，使用者需自行评估并承担账号风险（参见 [项目说明](../../README.md) 及 [官方问答第 41 问](https://www.browndust2.com/zh-cn/news/view?id=01KS1AVSN6RP7BMGR5F48BWGG5)）。
 
 ---
 
@@ -60,6 +60,7 @@
 
 ## 相关文档
 
-- [项目说明（README）](../README.md)
+- [项目说明（README）](../../README.md)
 - [GameKee《棕色尘埃2》账号数据同步调研报告](gamekee-account-sync-research.md)
-- [Launcher + Game + Dashboard 统一认证与 Token 复用架构设计及落地计划](dashboard-architecture-plan.md)
+- [总体架构](../architecture.md)
+- [技术细节](../technical-details.md)
