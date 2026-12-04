@@ -80,6 +80,10 @@ struct StarterView: View {
                 Button("重置缓存") { model.confirmingReset = true }
                     .disabled(model.resetBlocker != nil)
                     .help(model.resetBlocker ?? "清除本机登录状态，保留已下载的游戏资源。")
+                Toggle("显示 FPS", isOn: $model.showFPS)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .disabled(model.workingOnGame)
+                    .help("下次从启动器启动游戏时生效。")
                 Spacer()
                 Button(model.primaryAction.rawValue, action: model.performPrimaryAction)
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)

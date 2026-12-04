@@ -41,6 +41,7 @@ struct GamePreparationProgress {
 
 @MainActor
 final class StarterModel: ObservableObject {
+    @AppStorage("showFPS") var showFPS = false
     @Published private(set) var game: NativeGame?
     @Published private(set) var nativeRelease: NativeRelease?
     @Published private(set) var officialBuild: String?
@@ -294,6 +295,9 @@ final class StarterModel: ObservableObject {
                 operation = .opening
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.allowsRunningApplicationSubstitution = false
+                configuration.environment = showFPS
+                    ? ["MTL_HUD_ENABLED": "1", "MTL_HUD_ELEMENTS": "fps"]
+                    : ["MTL_HUD_ENABLED": "0"]
                 _ = try await NSWorkspace.shared.openApplication(at: target.url, configuration: configuration)
                 openedGame = true
             } catch is CancellationError {
